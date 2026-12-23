@@ -2,7 +2,9 @@
 
 Browse your plugins by their looks. The editor dims, every plugin floats above it as a picture, one click adds it to the selected track.
 
-![Plugin Picker over the REAPER window: plugins as pictures, one enlarged under the cursor, categories below](docs/screenshot.png)
+[![Watch the video. Plugin Picker over the REAPER window: plugins as pictures, one enlarged under the cursor, categories below](docs/video.png)](https://youtu.be/87adfp_JW3U)
+
+[Watch the short video on YouTube](https://youtu.be/87adfp_JW3U)
 
 By [Abyss Sound Studio](https://abyss-prod.com/).
 
