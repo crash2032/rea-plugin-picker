@@ -1,5 +1,5 @@
 <?xml version='1.0' encoding='utf-8'?>
-<index version="1" name="Abyss Sound Studio" commit="04be1b21f325bfcadd08fc19643f71c5d7567ba3">
+<index version="1" name="Abyss Sound Studio" commit="4f1a86488cdc253b9bebd2ec1c47bde992a6264e">
   <category name="Extensions">
     <reapack name="PluginPicker.ext" type="extension" desc="Plugin Picker: browse your plugins by their looks">
       <metadata>
@@ -25,6 +25,24 @@
         <source type="script" file="PluginPicker/knowledge.lua" hash="1220993588708375728e7c5d3fa86b765d63cb8255c9524320dc6499c2b3637ba0f2">https://github.com/crash2032/rea-plugin-picker/raw/04be1b21f325bfcadd08fc19643f71c5d7567ba3/Extensions/PluginPicker/knowledge.lua</source>
         <source type="script" file="PluginPicker/logo.png" hash="12209e1113d09a46ca0dbf6ca2f6a5e55ec2ae78045a7d7e15430e78f3429c53cc2b">https://github.com/crash2032/rea-plugin-picker/raw/04be1b21f325bfcadd08fc19643f71c5d7567ba3/Extensions/PluginPicker/logo.png</source>
         <source type="script" file="PluginPicker/windows.js" hash="12209c7c1532d88cc3ea8f8408bb506c78e648524c50e67ccf31e20a6f05256fa9aa">https://github.com/crash2032/rea-plugin-picker/raw/04be1b21f325bfcadd08fc19643f71c5d7567ba3/Extensions/PluginPicker/windows.js</source>
+      </version>
+      <version name="1.0.1" author="Abyss Sound Studio" time="2026-12-23T12:42:35Z">
+        <changelog>Better categories.
+- The general category a plugin brings along (Distortion, EQ, Dynamics) no longer overrides the built-in list, so amp simulators, channel strips and tape plugins land where they belong
+- A precise category set in REAPER, such as De-Esser, now wins over a guess from the plugin name</changelog>
+        <source platform="darwin64" file="reaper_pluginpicker.dylib" hash="12208a7a6e31ac9a0bc8c025670662657da14691a32621fc7a1ecc1d57a00e87b836">https://github.com/crash2032/rea-plugin-picker/releases/download/v1.0.1/reaper_pluginpicker.dylib</source>
+        <source platform="darwin-arm64" file="reaper_pluginpicker.dylib" hash="12208a7a6e31ac9a0bc8c025670662657da14691a32621fc7a1ecc1d57a00e87b836">https://github.com/crash2032/rea-plugin-picker/releases/download/v1.0.1/reaper_pluginpicker.dylib</source>
+        <source platform="win64" file="reaper_pluginpicker-x64.dll" hash="1220a3abb2155a9903dc07f83be2a920ae383b7dbc0c15b313b12d0a1e13bb2a4ac7">https://github.com/crash2032/rea-plugin-picker/releases/download/v1.0.1/reaper_pluginpicker-x64.dll</source>
+        <source platform="linux64" file="reaper_pluginpicker-x86_64.so" hash="12207d536ec1966edef012315eaa8f69cf110d99449d23588060ce4455ec8a272b22">https://github.com/crash2032/rea-plugin-picker/releases/download/v1.0.1/reaper_pluginpicker-x86_64.so</source>
+        <source platform="linux-aarch64" file="reaper_pluginpicker-aarch64.so" hash="122023585432d6087da54c971e60c4e502e39c904de9ebe6c0c54baca88307d39a08">https://github.com/crash2032/rea-plugin-picker/releases/download/v1.0.1/reaper_pluginpicker-aarch64.so</source>
+        <source type="script" file="PluginPicker/PluginPicker.lua" hash="122041396647ee791ba6c09c2fd3325285f37b0aaa9deaec23271a9dc3db22c35357">https://github.com/crash2032/rea-plugin-picker/raw/4f1a86488cdc253b9bebd2ec1c47bde992a6264e/Extensions/PluginPicker/PluginPicker.lua</source>
+        <source type="script" file="PluginPicker/PluginPicker_Scan.lua" hash="1220293d3f68842459bcd96c1834849c3c127670c1b8a918f12e0b3b8ee2801a8b43">https://github.com/crash2032/rea-plugin-picker/raw/4f1a86488cdc253b9bebd2ec1c47bde992a6264e/Extensions/PluginPicker/PluginPicker_Scan.lua</source>
+        <source type="script" file="PluginPicker/PluginPicker_Settings.lua" hash="12209296702b7310a687ea883197ac7f92ad88d57a427406fb21e79b748ded8d8e64">https://github.com/crash2032/rea-plugin-picker/raw/4f1a86488cdc253b9bebd2ec1c47bde992a6264e/Extensions/PluginPicker/PluginPicker_Settings.lua</source>
+        <source type="script" file="PluginPicker/capture.sh" hash="122008923abb206339d40cf09eef33545ecfc6129a8edba9283fd1c8e8f9886579c4">https://github.com/crash2032/rea-plugin-picker/raw/4f1a86488cdc253b9bebd2ec1c47bde992a6264e/Extensions/PluginPicker/capture.sh</source>
+        <source type="script" file="PluginPicker/core.lua" hash="122076f5113542c00bb5d5f79a8966882d076d402f7a15439a876fca51342d28505a">https://github.com/crash2032/rea-plugin-picker/raw/4f1a86488cdc253b9bebd2ec1c47bde992a6264e/Extensions/PluginPicker/core.lua</source>
+        <source type="script" file="PluginPicker/knowledge.lua" hash="1220993588708375728e7c5d3fa86b765d63cb8255c9524320dc6499c2b3637ba0f2">https://github.com/crash2032/rea-plugin-picker/raw/4f1a86488cdc253b9bebd2ec1c47bde992a6264e/Extensions/PluginPicker/knowledge.lua</source>
+        <source type="script" file="PluginPicker/logo.png" hash="12209e1113d09a46ca0dbf6ca2f6a5e55ec2ae78045a7d7e15430e78f3429c53cc2b">https://github.com/crash2032/rea-plugin-picker/raw/4f1a86488cdc253b9bebd2ec1c47bde992a6264e/Extensions/PluginPicker/logo.png</source>
+        <source type="script" file="PluginPicker/windows.js" hash="12209c7c1532d88cc3ea8f8408bb506c78e648524c50e67ccf31e20a6f05256fa9aa">https://github.com/crash2032/rea-plugin-picker/raw/4f1a86488cdc253b9bebd2ec1c47bde992a6264e/Extensions/PluginPicker/windows.js</source>
       </version>
     </reapack>
   </category>
