@@ -2,6 +2,8 @@
 
 Browse your plugins by their looks, the way FL Studio does it. The editor dims, every plugin floats above it as a picture, one click adds it to the selected track.
 
+![Plugin Picker over the REAPER window: plugins as pictures, one enlarged under the cursor, categories below](docs/screenshot.png)
+
 By [Abyss Sound Studio](https://abyss-prod.com/).
 
 ## Install
