@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <index version="1" name="Abyss Sound Studio" commit="04be1b21f325bfcadd08fc19643f71c5d7567ba3">
   <category name="Extensions">
-    <reapack name="PluginPicker.ext" type="extension" desc="Plugin Picker: visual plugin browser in the style of FL Studio">
+    <reapack name="PluginPicker.ext" type="extension" desc="Plugin Picker: browse your plugins by their looks">
       <metadata>
         <link rel="website" href="https://abyss-prod.com/">Abyss Sound Studio</link>
         <link rel="website" href="https://github.com/crash2032/rea-plugin-picker">Source code and help</link>
