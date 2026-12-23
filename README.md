@@ -1,6 +1,6 @@
 # Plugin Picker for REAPER
 
-Browse your plugins by their looks, the way FL Studio does it. The editor dims, every plugin floats above it as a picture, one click adds it to the selected track.
+Browse your plugins by their looks. The editor dims, every plugin floats above it as a picture, one click adds it to the selected track.
 
 ![Plugin Picker over the REAPER window: plugins as pictures, one enlarged under the cursor, categories below](docs/screenshot.png)
 
@@ -37,13 +37,6 @@ On macOS allow REAPER in System Settings → Privacy & Security → Screen Recor
 Settings: Extensions → Plugin Picker → Settings. Previews, favorites and your category changes are kept in `Data/PluginPicker` inside the REAPER resource folder.
 
 If a plugin takes REAPER down while it is being scanned, the next scan leaves it out and goes on.
-
-## Release a new version
-
-1. Add an entry to the top of `CHANGELOG.md`, for example `## 1.1.0`, and commit.
-2. On a Mac run `sh tools/release.sh`
-
-The script builds the macOS file, sets the tag and pushes. GitHub builds Windows and Linux, publishes the files and updates `index.xml`. ReaPack users get the update with Synchronize packages.
 
 ## Develop
 

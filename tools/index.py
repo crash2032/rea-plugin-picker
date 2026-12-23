@@ -12,7 +12,7 @@ import xml.etree.ElementTree as ET
 
 REPO = 'https://github.com/crash2032/rea-plugin-picker'
 INDEX, CATEGORY, PACKAGE = 'Abyss Sound Studio', 'Extensions', 'PluginPicker.ext'
-DESC, AUTHOR = 'Plugin Picker: visual plugin browser in the style of FL Studio', 'Abyss Sound Studio'
+DESC, AUTHOR = 'Plugin Picker: browse your plugins by their looks', 'Abyss Sound Studio'
 LINKS = [('website', 'https://abyss-prod.com/', 'Abyss Sound Studio'), ('website', REPO, 'Source code and help')]
 BINARIES = [('darwin64', 'reaper_pluginpicker.dylib'), ('darwin-arm64', 'reaper_pluginpicker.dylib'), ('win64', 'reaper_pluginpicker-x64.dll'),
             ('linux64', 'reaper_pluginpicker-x86_64.so'), ('linux-aarch64', 'reaper_pluginpicker-aarch64.so')]

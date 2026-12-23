@@ -1,7 +1,5 @@
 # Changelog
 
-The newest entry is what ReaPack shows. Its number has to match the git tag (`## 1.0.0` and `v1.0.0`).
-
 ## 1.0.0
 
 First public release.
