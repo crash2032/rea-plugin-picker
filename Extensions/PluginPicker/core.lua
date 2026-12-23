@@ -180,6 +180,9 @@ local function read_tags()
   return cat, dev
 end
 
+-- Names a plugin brings along (the VST3 standard ones). REAPER files it under them by itself, so they say little.
+local GENERIC = { ["EQ"]=true, ["Distortion"]=true, ["Delay"]=true, ["Reverb"]=true, ["Modulation"]=true, ["Filter"]=true, ["Mastering"]=true,
+  ["Channel Strip"]=true, ["Stereo"]=true, ["Spatial"]=true, ["Synth"]=true, ["Instrument"]=true, ["Other"]=true }
 local function split(s) local t = {}; for c in s:gmatch("[^|]+") do t[#t+1] = c end; return t end
 
 ---------------------------------------------------------------- per-plugin memory
@@ -249,21 +252,20 @@ local function categorize(p, tags)
   local m = C.db[p.uid]
   if m and m.ucat then return split(tostring(m.ucat)), "user" end
   known = known or dofile(C.dir .. "knowledge.lua")
-  local k = known[p.base]
   local base = p.ident:gsub("^.*[/\\]", "")
   local tag = tags[filekey(base)] or tags[filekey((base:gsub("{.*$", "")))]
-  local t = tag and split(tag)
-  local canon = t and (C.rank[t[1]] or KIND[t[1]]) and t[1] ~= "Other"
-  if k then
-    if canon then return t, "reaper" end        -- a tag edited in REAPER wins over the built-in table
-    return split(k), "table"
+  local t, ours, precise = tag and split(tag) or {}, {}, false
+  for _, c in ipairs(t) do
+    if C.rank[c] or KIND[c] then ours[#ours+1] = c; precise = precise or not GENERIC[c] end
   end
+  if precise then return ours, "reaper" end        -- "De-Esser" was set by a person, "Dynamics" came with the plugin
+  if known[p.base] then return split(known[p.base]), "table" end
   local c = C.by_name(p.disp, p.inst)
   if c then return { c }, "name" end
   if m and m.pcat then return { m.pcat }, "params" end
-  if t then
-    if canon then return { t[1] }, "reaper" end
-    if STOCK[t[1]] and (not p.inst or KIND[STOCK[t[1]]]) then return { STOCK[t[1]] }, "reaper" end
+  for _, c in ipairs(t) do
+    c = STOCK[c] or (C.rank[c] or KIND[c]) and c
+    if c and c ~= "Other" and (not p.inst or KIND[c]) then return { c }, "reaper" end
   end
   return { p.inst and "Instrument" or "Other" }, "none"
 end

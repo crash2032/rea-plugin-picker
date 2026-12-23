@@ -69,4 +69,14 @@ for system,cut,opens in (('Win64','27','cmd.exe'),('Other','27','xdg-open')):
     install(); s=Sim(vw=1440,vh=900); wire(s); s.system=system; s.ext.pop('crop',None); go(); assert s.view['opt']['crop']==cut and len(s.view['fx'])>50
     send('add','HardStop',0); s.step(200); over(); assert s.captured=='hwnd' and not any('capture.sh' in c for c in s.exec) and len(os.listdir(D+'thumbs'))==2
     s.run('PluginPicker_Settings.lua'); s.step(3); s.click(150,560); assert opens in s.exec[-1]
+# categories: a precise one set in REAPER wins, a general one that REAPER fills in by itself does not
+def tagged(tag,name='HardStop',file='HardStop.vst3',known=True):
+    install(); k='/tmp/rp/Scripts/PluginPicker/knowledge.lua'
+    if not known: open(k,'w').write('return {}')
+    open('/tmp/rp/reaper-fxtags.ini','w').write('[category]\n%s=%s\n'%(file,tag))
+    q=Sim(vw=1440,vh=900); q.fx=[('VST3: '+name+' (Maker)',file)]; wire(q); q.run(P); q.step(2); return q.view['fx'][name]['cats']
+assert tagged('Distortion')=='Clipper' and tagged('Tape')=='Tape'                                  # against the built-in table
+assert tagged('De-Esser','Warm Comp','w.vst3')=='De-Esser' and tagged('Dynamics|De-Esser','Warm Comp','w.vst3')=='De-Esser'  # against the name
+assert tagged('EQ','Foo Limiter','f.vst3')=='Limiter' and tagged('EQ|Saturation','Foo Limiter','f.vst3')=='EQ|Saturation'
+assert tagged('Dynamics','Qwerty','q.vst3')=='Compressor' and tagged('Reverb','Qwerty','q.vst3')=='Reverb' and tagged('My things','Qwerty','q.vst3')=='Other'
 print('ALL OK')

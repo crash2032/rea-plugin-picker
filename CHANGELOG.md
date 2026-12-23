@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.1
+
+Better categories.
+- The general category a plugin brings along (Distortion, EQ, Dynamics) no longer overrides the built-in list, so amp simulators, channel strips and tape plugins land where they belong
+- A precise category set in REAPER, such as De-Esser, now wins over a guess from the plugin name
+
 ## 1.0.0
 
 First public release.
