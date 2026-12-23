@@ -1,5 +1,5 @@
 -- @noindex
--- Plugin Picker: load every plugin once, take its picture and work out its category
+-- Plugin Picker: load every plugin once, take its picture
 local dir = debug.getinfo(1, "S").source:match("^@(.*[/\\])")
 local C = dofile(dir .. "core.lua")
 local G, r, cfg = C.G, reaper, C.cfg
@@ -104,7 +104,6 @@ local function work()
   elseif step == "load" then
     fx = C.add_fx(track, cur, -1)
     if fx < 0 then failed("failed to load"); return end
-    C.analyse(cur, track, fx)
     r.TrackFX_Show(track, fx, 3)
     t0, step = r.time_precise(), "window"
   elseif step == "window" then
@@ -157,7 +156,7 @@ local function draw()
     end
     if #queue > 0 then
       lines({ "Each plugin opens in turn in a separate temporary project tab.",
-        "Its window is captured, its parameter names are read, and it closes.",
+        "Its window is captured, then it closes.",
         "About " .. math.max(1, math.ceil(#queue * (cfg.delay/10 + 3) / 60)) .. " min. Your project is not changed, but save it first.",
         "",
         "If a plugin asks for activation, dismiss it and the scan continues.",

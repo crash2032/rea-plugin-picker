@@ -6,8 +6,9 @@ def send(ev,name=None,*a,n=12): s.events.append('\t'.join([ev]+([s.view['fx'][na
 def over(): s.step(3); assert s.dead and not s.open
 def cats(n='HardStop'): return s.view['fx'][n]['cats']
 go(); v=s.view
-assert len(v['fx'])>50 and s.target=='Add to: 1 · Vocal' and 'Clipper' in v['cats']['fx'] and v['cats']['inst']==['Instruments'] and v['cats']['fx'][0]=='EQ' and {f['cats'] for f in v['fx'].values() if f['inst']=='1'}=={'Instruments'} and not {'Synth','Instrument','Drum Instrument'}&set(v['cats']['fx']) and v['fx']['Massive']['kind']=='Synth' and v['opt']['thumb']=='120'
+assert len(v['fx'])>50 and s.target=='Add to: 1 · Vocal' and v['cats']['fx']==['Clipper','Other'] and v['cats']['inst']==['Instruments'] and {f['cats'] for f in v['fx'].values() if f['inst']=='1'}=={'Instruments'} and v['opt']['thumb']=='120'
 assert not any(n.startswith('ReaComp') or n.startswith('AUDelay') for n in v['fx'])
+auto=cats()
 # click: the overlay closes first, then the plugin is added, opened and photographed
 assert v['fx']['HardStop']['has']=='0'
 send('add','HardStop',0,n=1); assert not s.open and not adds(s); s.step(12); assert adds(s)[0][1:3]==('VST3: HardStop (Raytown Productions)','Vocal'); s.step(200); over()
@@ -18,7 +19,7 @@ send('add','HardStop',1); assert s.open and len(adds(s))==1 and 'HardStop' in s.
 send('fav','HardStop'); assert s.view['fx']['HardStop']['fav']=='1'
 send('cat','HardStop','Tape'); assert cats()=='Tape'
 s.inp='Mine; EQ'; send('custom','HardStop','Tape',40,'hard'); assert cats()=='Mine|EQ' and s.open and s.view['opt']['offset']=='40' and s.view['opt']['query']=='hard'
-send('auto','HardStop'); assert cats()=='Clipper',cats()
+send('auto','HardStop'); assert cats()==auto,cats()
 send('hide','HardStop'); assert s.view['fx']['HardStop']['hidden']=='1'; send('hide','HardStop')
 send('delprev','HardStop'); assert s.view['fx']['HardStop']['has']=='0' and not os.listdir(D+'thumbs')
 s.events.append('thumb\t150'); s.step(); assert s.ext['thumb']=='150'
@@ -69,14 +70,15 @@ for system,cut,opens in (('Win64','27','cmd.exe'),('Other','27','xdg-open')):
     install(); s=Sim(vw=1440,vh=900); wire(s); s.system=system; s.ext.pop('crop',None); go(); assert s.view['opt']['crop']==cut and len(s.view['fx'])>50
     send('add','HardStop',0); s.step(200); over(); assert s.captured=='hwnd' and not any('capture.sh' in c for c in s.exec) and len(os.listdir(D+'thumbs'))==2
     s.run('PluginPicker_Settings.lua'); s.step(3); s.click(150,560); assert opens in s.exec[-1]
-# categories: a precise one set in REAPER wins, a general one that REAPER fills in by itself does not
-def tagged(tag,name='HardStop',file='HardStop.vst3',known=True):
-    install(); k='/tmp/rp/Scripts/PluginPicker/knowledge.lua'
-    if not known: open(k,'w').write('return {}')
-    open('/tmp/rp/reaper-fxtags.ini','w').write('[category]\n%s=%s\n'%(file,tag))
-    q=Sim(vw=1440,vh=900); q.fx=[('VST3: '+name+' (Maker)',file)]; wire(q); q.run(P); q.step(2); return q.view['fx'][name]['cats']
-assert tagged('Distortion')=='Clipper' and tagged('Tape')=='Tape'                                  # against the built-in table
-assert tagged('De-Esser','Warm Comp','w.vst3')=='De-Esser' and tagged('Dynamics|De-Esser','Warm Comp','w.vst3')=='De-Esser'  # against the name
-assert tagged('EQ','Foo Limiter','f.vst3')=='Limiter' and tagged('EQ|Saturation','Foo Limiter','f.vst3')=='EQ|Saturation'
-assert tagged('Dynamics','Qwerty','q.vst3')=='Compressor' and tagged('Reverb','Qwerty','q.vst3')=='Reverb' and tagged('My things','Qwerty','q.vst3')=='Other'
+# categories are REAPER's own; one plugin list, tags by file name
+def lst(fx,tags,**ext):
+    install(); open('/tmp/rp/reaper-fxtags.ini','w').write('[category]\n'+''.join('%s=%s\n'%t for t in tags.items()))
+    q=Sim(vw=1440,vh=900); q.fx=fx; q.ext.update(ext); wire(q); q.run(P); q.step(2); return q.view
+v=lst([('VST3: B (M)','b.vst3'),('VST3: A Limiter (M)','a.vst3'),('VST3: C (M)','c.vst3'),('VST3i: S (M)','s.vst3'),('VST3i: T (M)','t.vst3')],{'b.vst3':'Zed|My things','a.vst3':'dynamics','s.vst3':'Synth'})
+assert v['cats']=={'inst':['Instruments'],'fx':['dynamics','My things','Zed','Other'],'allinst':['Instruments'],'allfx':['dynamics','My things','Zed','Other']},v['cats']
+assert {n:f['cats'] for n,f in v['fx'].items()}=={'A Limiter':'dynamics','B':'Zed|My things','C':'Other','S':'Instruments','T':'Instruments'} and v['fx']['S']['kind']=='Synth'
+# mono versions, any maker
+fx=[('VST3: '+n+' (M)','%d.vst3'%i) for i,n in enumerate(['EQ Mono','EQ Stereo','Comp','Comp Mono','Comp Stereo','Tool (Mono)','Tool (stereo)','Solo Mono','Monolith','Demono'])]
+assert set(lst(fx,{'0.vst3':'Kept'})['fx'])=={'EQ','Comp','Comp Stereo','Tool','Solo','Monolith','Demono'} and len(lst(fx,{},mono='0')['fx'])==10
+v=lst(fx,{'0.vst3':'Kept'}); assert v['fx']['EQ']['cats']=='Kept'
 print('ALL OK')

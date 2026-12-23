@@ -35,33 +35,29 @@ local function write_view(state)
   local out = {}
   local function clean(s) return (tostring(s):gsub("[\t\r\n]", " ")) end
   local function opt(k, v) out[#out+1] = "O\t" .. k .. "\t" .. clean(v) end
-  local function by(a, b) local x, y = C.rank[a] or 99, C.rank[b] or 99; if x ~= y then return x < y end; return a < b end
-  local seen, inst, fx, missing = {}, {}, {}, 0
+  local seen, inst, fx, all, missing = {}, {}, {}, {}, 0
   for _, p in ipairs(list) do
-    if p.mem.hidden ~= 1 then
-      for _, c in ipairs(p.cats) do
-        if not seen[c] then seen[c] = true; table.insert(C.instcat[c] and inst or fx, c) end
-      end
-      if not p.has and p.mem.status ~= "failed" and p.mem.status ~= "crashed" then missing = missing + 1 end
+    for _, c in ipairs(p.cats) do
+      if c ~= C.INST and not seen[c] then seen[c] = 1; all[#all+1] = c end
+      if p.mem.hidden ~= 1 and seen[c] ~= 2 then seen[c] = 2; table.insert(c == C.INST and inst or fx, c) end
     end
+    if p.mem.hidden ~= 1 and not p.has and p.mem.status ~= "failed" and p.mem.status ~= "crashed" then missing = missing + 1 end
   end
-  table.sort(inst, by); table.sort(fx, by)
-  local ai, af = {}, {}
-  for _, c in ipairs(C.order) do table.insert(C.instcat[c] and ai or af, c) end
+  if not seen[C.OTHER] then all[#all+1] = C.OTHER end
+  table.sort(fx, C.before); table.sort(all, C.before)
   for _, k in ipairs({ "thumb", "crop", "dim", "names", "blur" }) do opt(k, cfg[k]) end
   opt("missing", missing)
   opt("target", target_text())
   for k, v in pairs(state or {}) do opt(k, v) end
   out[#out+1] = "C\tinst\t" .. clean(table.concat(inst, "|"))
   out[#out+1] = "C\tfx\t" .. clean(table.concat(fx, "|"))
-  out[#out+1] = "C\tallinst\t" .. table.concat(ai, "|")
-  out[#out+1] = "C\tallfx\t" .. table.concat(af, "|")
+  out[#out+1] = "C\tallinst\t" .. C.INST
+  out[#out+1] = "C\tallfx\t" .. clean(table.concat(all, "|"))
   local order = {}
   for i, p in ipairs(list) do order[i] = p end
   table.sort(order, function(a, b)
-    local x, y = C.rank[a.cats[1]] or 99, C.rank[b.cats[1]] or 99
-    if x ~= y then return x < y end
-    if a.cats[1] ~= b.cats[1] then return a.cats[1] < b.cats[1] end
+    local x, y = a.cats[1], b.cats[1]
+    if x ~= y then return x == C.INST or y ~= C.INST and C.before(x, y) end
     if a.lname ~= b.lname then return a.lname < b.lname end
     return a.uid < b.uid
   end)
@@ -185,7 +181,6 @@ local function capture()
     local fx = -1
     for i = 0, r.TrackFX_GetCount(job.tr) - 1 do if r.TrackFX_GetFXGUID(job.tr, i) == job.guid then fx = i end end
     if fx < 0 or not r.TrackFX_GetFloatingWindow(job.tr, fx) then return true end
-    C.analyse(job.p, job.tr, fx)
     C.capture_start(job.p, r.TrackFX_GetFloatingWindow(job.tr, fx))
     job.started = true
     return false

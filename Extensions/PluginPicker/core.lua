@@ -1,5 +1,5 @@
 -- @noindex
--- Plugin Picker: shared code (plugin catalogue, automatic categories, previews, settings)
+-- Plugin Picker: shared code (plugin catalogue, categories, previews, settings)
 local C = { VERSION = "1.0" }
 local r = reaper
 C.os = (r.GetOS():match("^Win") and "win") or ((r.GetOS():match("^OSX") or r.GetOS():match("^macOS")) and "mac") or "linux"
@@ -57,115 +57,22 @@ end
 function C.exists(p) return r.file_exists(p) end
 
 ---------------------------------------------------------------- categories
-C.order = { "Instruments","EQ","Analog EQ","Compressor","Multiband","Limiter","Clipper","Transient Shaper","Gate","De-Esser","Channel Strip","Preamp",
-  "Saturation","Tape","Lo-Fi","Distortion","Amp Sim","Enhancer","Spectral","Mastering","Drum Processing","Vocal","Pitch",
-  "Delay","Reverb","Modulation","Filter","Stereo","Spatial","Creative FX","Multi-FX","Metering","Utility","Other" }
-C.rank = {}
-for i, c in ipairs(C.order) do C.rank[c] = i end
-C.instcat = { Instruments = true }
--- finer kinds, known to REAPER's own tags and to knowledge.lua: shown as one category, still found by typing "synth" or "drum"
-local KIND = { Synth = true, Instrument = true, ["Drum Instrument"] = true }
-
-C.color = {
-  ["EQ"]={.35,.62,.95}, ["Analog EQ"]={.28,.50,.80}, ["Compressor"]={.93,.60,.25}, ["Multiband"]={.86,.52,.32}, ["Limiter"]={.90,.42,.30},
-  ["Clipper"]={.88,.33,.33}, ["Transient Shaper"]={.92,.70,.35}, ["Gate"]={.70,.58,.42}, ["De-Esser"]={.80,.62,.55}, ["Channel Strip"]={.50,.66,.78},
-  ["Preamp"]={.76,.50,.38}, ["Saturation"]={.95,.48,.20}, ["Tape"]={.72,.44,.28}, ["Lo-Fi"]={.62,.52,.44}, ["Distortion"]={.85,.25,.22},
-  ["Amp Sim"]={.66,.30,.26}, ["Enhancer"]={.95,.80,.35}, ["Spectral"]={.40,.78,.86}, ["Mastering"]={.84,.74,.48}, ["Drum Processing"]={.80,.45,.50},
-  ["Vocal"]={.92,.50,.66}, ["Pitch"]={.80,.45,.82}, ["Delay"]={.45,.75,.55}, ["Reverb"]={.35,.68,.66}, ["Modulation"]={.62,.52,.92},
-  ["Filter"]={.55,.72,.35}, ["Stereo"]={.48,.58,.90}, ["Spatial"]={.42,.52,.76}, ["Creative FX"]={.86,.42,.78}, ["Multi-FX"]={.60,.62,.70},
-  ["Metering"]={.45,.72,.45}, ["Utility"]={.52,.56,.60}, ["Other"]={.45,.47,.50}, ["Instruments"]={.45,.68,.88},
-}
-
--- Rules on the plugin name, most specific first. Every phrase is matched on word starts.
-local NAME_RULES = {
-  { "De-Esser", "de ess","deess","sibilan","esser" },
-  { "Channel Strip", "channel strip","channelstrip","console strip","strip","omni channel","bx console","console n","console e","console g","british channel","voxbox" },
-  { "Multiband", "multiband","multi band","mbcomp","mb comp","linmb" },
-  { "Transient Shaper", "transient","attacker" },
-  { "Clipper", "clip" },
-  { "Limiter", "limit","maximizer","brickwall","l1 ","l2 ","l3 " },
-  { "Delay", "delay","echo" },
-  { "Compressor", "compressor","comp " },
-  { "Preamp", "preamp","pre amp","pre ","610" },
-  { "Tape", "tape","reel","atr 102","a800","j37","cassette" },
-  { "Lo-Fi", "lo fi","lofi","bitcrush","vinyl","retro radio","crusher","decimat" },
-  { "Amp Sim", "amp ","amps","amplifier","cabinet","cab ","neural amp","nam ","guitar rig","amplitube","plexi","marshall","svt","bass amp" },
-  { "Saturation", "satur","tube","warm","harmonic","heat","exciter tape" },
-  { "Distortion", "distort","overdrive","fuzz","drive","decapitator","trash" },
-  { "Analog EQ", "pultec","eqp","massive passive","meq","hlf","veq","1073","tilt eq","passive eq" },
-  { "Spectral", "soothe","resonan","spectral" },
-  { "Metering", "meter","analyz","analys","scope","lufs","loudness","spectrum","insight","tonal balance" },
-  { "Stereo", "imager","stereo","width","wide","widen","mid side","double track" },
-  { "EQ", "eq ","equaliz","dynamic eq" },
-  { "Mastering", "ozone","mastering","master " },
-  { "Compressor", "comp ","compress","1176","la 2a","la2a","la 3a","la3a","opto","vca","fet","leveler","leveling","bus comp","glue","dynamics","fairchild","175 b","176" },
-  { "Gate", "gate","expander" },
-  { "Reverb", "verb","reverb","plate","hall ","room","chamber","shimmer","spring" },
-  { "Pitch", "pitch","tune","harmoni","formant","autotune","octav" },
-  { "Vocal", "vocal","vox","voice" },
-  { "Modulation", "chorus","flang","phaser","phase ","tremolo","vibrato","rotary","ensemble","modulat","leslie" },
-  { "Filter", "filter","wah" },
-  { "Spatial", "nx ","spatial","ambison","binaural","surround","atmos","panner","dearvr","sound stage","soundstage" },
-  { "Enhancer", "enhanc","excit","inflator","maxx bass","bass boost" },
-  { "Drum Processing", "drum","kick","snare" },
-  { "Creative FX", "granular","glitch","stutter","freeze","chop" },
-  { "Utility", "utility","gain","phase","mute","monitor","test tone","link","trim" },
-}
-local INST_RULES = {
-  { "Drum Instrument", "drum","snare","kick","battery","percussion","beat","808","909","groove agent" },
-  { "Synth", "synth","moog","minimoog","serum","massive","vital","diva","surge","ju 60","juno","jupiter","prophet","oberheim","axxess","wavetable","fm","analog lab","pigments","hive","zebra","bazille","opal","polymax","anthem","oscillat" },
-}
-local function words(s) return " " .. s:lower():gsub("&", " "):gsub("[^%w]+", " ") .. " " end
-local function match(rules, w)
-  for _, rule in ipairs(rules) do
-    for i = 2, #rule do if w:find(" " .. rule[i], 1, true) then return rule[1] end end
+-- "Instruments" is fixed. Every other category is the one REAPER has for the plugin, under REAPER's own name.
+C.INST, C.OTHER = "Instruments", "Other"
+function C.before(a, b)                            -- alphabetical, "Other" last
+  if (a == C.OTHER) ~= (b == C.OTHER) then return b == C.OTHER end
+  local x, y = C.lower(a), C.lower(b)
+  if x ~= y then return x < y end
+  return a < b
+end
+local function split(s)
+  local t, seen = {}, {}
+  for c in s:gmatch("[^|]+") do
+    c = c:gsub("^%s+", ""):gsub("%s+$", "")
+    if c ~= "" and not seen[c] then seen[c] = true; t[#t+1] = c end
   end
+  return t
 end
-
-function C.by_name(name, inst)
-  local w = words(name)
-  -- split CamelCase names such as "BusCompressor"
-  local w2 = words((name:gsub("(%l)(%u)", "%1 %2")))
-  if inst then return match(INST_RULES, w) or match(INST_RULES, w2) end
-  return match(NAME_RULES, w) or match(NAME_RULES, w2)
-end
-
--- Category from the plugin's own parameter names (collected while its preview is taken).
-function C.by_params(list, inst)
-  local t = words(table.concat(list, " | "))
-  local function n(...) local c = 0; for _, p in ipairs({ ... }) do if t:find(" " .. p, 1, true) then c = c + 1 end end; return c end
-  if inst then
-    if n("kick","snare","hat","tom","overhead","crash","ride") >= 3 then return "Drum Instrument" end
-    if n("osc","lfo","cutoff","waveform","wavetable","env amount","filter env") >= 3 then return "Synth" end
-    return nil
-  end
-  local eqb  = n("band 1","band 2","band 3","band 4","low shelf","high shelf","lf freq","hf freq","lmf","hmf","low gain","high gain","mid freq")
-  local dyn  = n("threshold","ratio","attack","release","knee","makeup","make up")
-  local drv  = n("drive","saturation","tube","warmth","harmonics","bias","tape")
-  local dly  = n("feedback","delay time","delay","ping pong","repeats","sync")
-  local rev  = n("decay","pre delay","predelay","room size","diffusion","damping","reverb","early")
-  local mod  = n("rate","depth","voices","lfo","phase","spread")
-  if dyn >= 2 and eqb >= 3 and n("gate","expander","hpf","filter") >= 1 then return "Channel Strip" end
-  if n("ceiling","true peak","out ceiling") >= 1 and n("ratio") == 0 then return "Limiter" end
-  if n("clip","clipper") >= 1 and n("ratio") == 0 and eqb < 3 then return "Clipper" end
-  if n("crossover","xover") >= 1 and dyn >= 2 then return "Multiband" end
-  if dyn >= 3 then return "Compressor" end
-  if rev >= 3 then return "Reverb" end
-  if t:find(" feedback", 1, true) and t:find(" delay", 1, true) or t:find(" feedback", 1, true) and t:find(" time", 1, true) then return "Delay" end
-  if n("bpm","wow","flutter") >= 2 and drv >= 1 then return "Tape" end
-  if eqb >= 3 then return "EQ" end
-  if n("cab","microphone","mic","amp","presence","treble","bass","gain") >= 5 then return "Amp Sim" end
-  if n("pitch","semitone","formant","cents","correction") >= 2 then return "Pitch" end
-  if drv >= 1 then return "Saturation" end
-  if mod >= 2 then return "Modulation" end
-  if n("cutoff","resonance") >= 2 then return "Filter" end
-  if n("width","stereo") >= 1 then return "Stereo" end
-end
-
--- Categories that REAPER itself writes for freshly scanned plugins.
-local STOCK = { ["Dynamics"]="Compressor", ["Spatial + Panner"]="Spatial", ["Tools"]="Utility", ["Guitar"]="Amp Sim", ["Analyzer"]="Metering",
-  ["Pitch Shift"]="Pitch", ["Pitch Correction"]="Pitch", ["Restoration"]="Spectral", ["Drum"]="Drum Instrument", ["Sampler"]="Instrument", ["Surround"]="Spatial",
-  ["Generator"]="Utility", ["External"]="Instrument", ["Piano"]="Instrument" }
 
 local function read_tags()
   local cat, dev, cur = {}, {}, nil
@@ -187,7 +94,7 @@ local function split(s) local t = {}; for c in s:gmatch("[^|]+") do t[#t+1] = c 
 
 ---------------------------------------------------------------- per-plugin memory
 C.db = {}
-local DBF = { "ucat","pcat","fav","hidden","uses","last","status","w","h","ver" }
+local DBF = { "ucat","unused","fav","hidden","uses","last","status","w","h","ver" }
 function C.load_db()
   C.db = {}
   for line in (C.read(C.data .. "/plugins.tsv") or ""):gmatch("[^\n]+") do
@@ -247,33 +154,35 @@ local function on_disk(p)
   return C.os == "win" and code ~= 2 and code ~= 3 -- Windows refuses to open folders, which is not the same as "not found"
 end
 
-local known
-local function categorize(p, tags)
-  local m = C.db[p.uid]
-  if m and m.ucat then return split(tostring(m.ucat)), "user" end
-  known = known or dofile(C.dir .. "knowledge.lua")
+local function tag_of(p, tags)
   local base = p.ident:gsub("^.*[/\\]", "")
-  local tag = tags[filekey(base)] or tags[filekey((base:gsub("{.*$", "")))]
-  local t, ours, precise = tag and split(tag) or {}, {}, false
-  for _, c in ipairs(t) do
-    if C.rank[c] or KIND[c] then ours[#ours+1] = c; precise = precise or not GENERIC[c] end
+  return tags[filekey(base)] or tags[filekey((base:gsub("{.*$", "")))]
+end
+local function categorize(p)
+  local m = C.db[p.uid]
+  if m and m.ucat then return split(tostring(m.ucat)) end
+  if p.inst then return { C.INST } end
+  local t = split(p.tag or "")
+  return t[1] and t or { C.OTHER }
+end
+
+-- "Name Mono", "Name (Stereo)", "Name Mono/Stereo": the name without the ending, and how wide the plugin is
+local function channels(name)
+  for i, w in ipairs({ "mono/stereo", "stereo", "mono" }) do
+    local n = #name - #w
+    local tail = name:lower()
+    if tail:sub(-1) == ")" then tail = tail:sub(1, -2); n = n - 1 end
+    if n > 1 and tail:sub(n + 1) == w and name:sub(n, n):match("[%s_%-%(]") then
+      local b = name:sub(1, n):gsub("[%s_%-%(]+$", "")
+      if b ~= "" then return b, i == 1 and 2 or i == 2 and 3 or 1 end
+    end
   end
-  if precise then return ours, "reaper" end        -- "De-Esser" was set by a person, "Dynamics" came with the plugin
-  if known[p.base] then return split(known[p.base]), "table" end
-  local c = C.by_name(p.disp, p.inst)
-  if c then return { c }, "name" end
-  if m and m.pcat then return { m.pcat }, "params" end
-  for _, c in ipairs(t) do
-    c = STOCK[c] or (C.rank[c] or KIND[c]) and c
-    if c and c ~= "Other" and (not p.inst or KIND[c]) then return { c }, "reaper" end
-  end
-  return { p.inst and "Instrument" or "Other" }, "none"
 end
 
 function C.load_list()
   C.load_db()
   local tags, devs = read_tags()
-  local cfg, byuid, list = C.cfg, {}, {}
+  local cfg, byuid, list, found, plain = C.cfg, {}, {}, {}, {}
   local i = 0
   while true do
     local ok, name, ident = r.EnumInstalledFX(i)
@@ -284,41 +193,34 @@ function C.load_list()
       if p.vendor == "" then p.vendor = devs[filekey((p.ident:gsub("^.*[/\\]", "")))] or "" end
       local stock = p.vendor == "Cockos" or p.vendor == "Apple" or (p.fmt == "js" and p.vendor == "")
       if (not stock or cfg.stock == 1) and on_disk(p) then
-        p.base, p.width = (p.disp:gsub("^UADx ", "")), 1
-        if p.vendor:find("^Waves") then
-          local b, w = p.disp:match("^(.*) (Mono/Stereo)$")
-          if not b then b, w = p.disp:match("^(.*) (Stereo)$") end
-          if not b then b, w = p.disp:match("^(.*) (Mono)$") end
-          if b then
-            p.width = w == "Stereo" and 3 or w == "Mono" and 1 or 2
-            p.base = b
-            if cfg.mono == 1 then p.disp = b end
-          end
-        end
-        p.uid = C.san(p.disp) .. "__" .. C.san(p.vendor)
-        p.base = C.san(p.base)
-        local o = byuid[p.uid]
-        if not o then
-          list[#list+1] = p; p.pos = #list; byuid[p.uid] = p
-        else
-          local fr, fo = FMT_RANK[p.fmt], FMT_RANK[o.fmt]
-          if fr < fo or (fr == fo and p.width > o.width) then p.pos = o.pos; list[p.pos] = p; byuid[p.uid] = p end
-        end
+        p.tag = tag_of(p, tags)
+        p.key = C.san(p.disp) .. "__" .. C.san(p.vendor)
+        found[#found+1] = p; plain[p.key] = true
       end
     end
   end
-  for _, p in ipairs(list) do
-    p.cats, p.src = categorize(p, tags)
-    p.kind = table.concat(p.cats, " ")
-    if p.inst and p.src ~= "user" then p.cats = { "Instruments" }
-    else
-      local t, seen = {}, {}
-      for _, c in ipairs(p.cats) do
-        if KIND[c] then c = "Instruments" end
-        if not seen[c] then seen[c] = true; t[#t+1] = c end
-      end
-      p.cats = t
+  for _, p in ipairs(found) do
+    p.uid, p.width = p.key, 2
+    local b, width
+    if cfg.mono == 1 then b, width = channels(p.disp) end
+    if b then
+      local key = C.san(b) .. "__" .. C.san(p.vendor)
+      -- next to a plain "Name", only "Name Mono" is a copy of it
+      if not plain[key] or width == 1 then p.uid, p.width, p.disp = key, width, b end
     end
+    local o = byuid[p.uid]
+    if not o then
+      list[#list+1] = p; p.pos = #list; byuid[p.uid] = p
+    else
+      local mp, mo, fr, fo = p.width == 1, o.width == 1, FMT_RANK[p.fmt], FMT_RANK[o.fmt]
+      local better
+      if mp ~= mo then better = mo elseif fr ~= fo then better = fr < fo else better = p.width > o.width end
+      if better then p.pos = o.pos; list[p.pos] = p; byuid[p.uid] = p; p.tag = p.tag or o.tag else o.tag = o.tag or p.tag end
+    end
+  end
+  for _, p in ipairs(list) do
+    p.cats = categorize(p)
+    p.kind = p.tag and p.tag:gsub("|", " ") or ""   -- an instrument is still found by typing "synth"
     p.search = C.lower(p.disp .. " " .. p.vendor .. " " .. table.concat(p.cats, " "))
     p.lname = C.lower(p.disp)
     p.mem = C.mem(p)
@@ -474,19 +376,6 @@ function C.capture_poll()
     return st or "fail"
   end
   if r.time_precise() - cap.t > 12 then C.cap = nil; return "timeout" end
-end
-
--- Reads the plugin's parameter names and derives a category from them.
-function C.analyse(p, tr, fx)
-  local n = math.min(r.TrackFX_GetNumParams(tr, fx), 300)
-  local t = {}
-  for i = 0, n - 1 do
-    local _, s = r.TrackFX_GetParamName(tr, fx, i, "")
-    t[#t+1] = s or ""
-  end
-  local c = C.by_params(t, p.inst)
-  if c then C.mem(p).pcat = c end
-  return c
 end
 
 ---------------------------------------------------------------- running the other scripts

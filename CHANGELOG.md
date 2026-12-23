@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.2
+
+- Categories are now exactly the ones REAPER has for your plugins. Only All and Instruments are fixed
+- "Hide mono versions" works for plugins of any maker
+- Previews, favorites and categories you set in the picker are kept
+
 ## 1.0.1
 
 Better categories.

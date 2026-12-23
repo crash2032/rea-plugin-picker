@@ -34,6 +34,8 @@ On macOS allow REAPER in System Settings → Privacy & Security → Screen Recor
 - Pinch, or Ctrl+wheel on Windows and Linux, changes the thumbnail size
 - The **Picker** button next to Add and Remove in an FX window adds to that chain
 
+Categories are the ones REAPER has for your plugins. Instruments share one category, plugins without a category are under Other. Change them in REAPER's FX browser, or in the picker with a right-click.
+
 Settings: Extensions → Plugin Picker → Settings. Previews, favorites and your category changes are kept in `Data/PluginPicker` inside the REAPER resource folder.
 
 If a plugin takes REAPER down while it is being scanned, the next scan leaves it out and goes on.
@@ -51,8 +53,6 @@ If a plugin takes REAPER down while it is being scanned, the next scan leaves it
 | `tools/index.py` | Writes `index.xml` |
 | `tests/test_picker.py` | Runs the scripts without REAPER (`pip install lupa cairocffi`) |
 | `tests/host/` | Runs the Windows and Linux extension in a stand-in for REAPER |
-
-Wrong category for a plugin? Add it to `Extensions/PluginPicker/knowledge.lua` and open a pull request.
 
 ## License
 
