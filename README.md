@@ -41,9 +41,9 @@ If a plugin takes REAPER down while it is being scanned, the next scan leaves it
 ## Release a new version
 
 1. Add an entry to the top of `CHANGELOG.md`, for example `## 1.1.0`, and commit.
-2. `git tag v1.1.0 && git push origin main v1.1.0`
+2. On a Mac run `sh tools/release.sh`
 
-GitHub builds all systems, publishes the files and updates `index.xml`. ReaPack users get the update with Synchronize packages.
+The script builds the macOS file, sets the tag and pushes. GitHub builds Windows and Linux, publishes the files and updates `index.xml`. ReaPack users get the update with Synchronize packages.
 
 ## Develop
 
@@ -53,7 +53,7 @@ GitHub builds all systems, publishes the files and updates `index.xml`. ReaPack 
 | `src/reaper_pluginpicker.cpp` | Extension: actions, menu, functions for the scripts |
 | `src/picker_view.mm` | The overlay on macOS (Core Animation) |
 | `src/picker_view_lice.cpp` | The overlay on Windows and Linux (LICE) |
-| `tools/build-mac.sh`, `tools/build-linux-windows.sh` | Build into `dist/` |
+| `tools/build-mac.sh`, `tools/build-linux-windows.sh` | Build into `prebuilt/mac/` and `dist/` |
 | `tools/install-mac.sh` | Copy a working copy into REAPER |
 | `tools/index.py` | Writes `index.xml` |
 | `tests/test_picker.py` | Runs the scripts without REAPER (`pip install lupa cairocffi`) |

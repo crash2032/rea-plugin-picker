@@ -2,6 +2,7 @@
 """Adds a release to index.xml, the file ReaPack reads.
 
     tools/index.py check v1.2.0                      the tag matches the newest entry of CHANGELOG.md
+    tools/index.py mac                               the macOS file was built from the current sources
     tools/index.py add v1.2.0 <commit> <dist folder>  writes the version into index.xml
 
 Format: https://github.com/cfillion/reapack/wiki/Index-Format
@@ -49,7 +50,14 @@ def add(version, notes, commit, dist, index):
     ET.indent(root)
     ET.ElementTree(root).write(index, encoding='utf-8', xml_declaration=True)
 
+def check_mac():
+    src = b''.join(open(f'{ROOT}/src/{f}', 'rb').read() for f in ('picker_view.h', 'picker_view.mm', 'reaper_pluginpicker.cpp'))
+    if open(ROOT + '/prebuilt/mac/source.sha256').read().strip() != hashlib.sha256(src).hexdigest():
+        sys.exit('The macOS file is older than the sources. Run tools/build-mac.sh on a Mac and commit prebuilt/mac.')
+    print('macOS file is up to date')
+
 if __name__ == '__main__':
+    if sys.argv[1:] == ['mac']: check_mac(); sys.exit()
     if len(sys.argv) < 3: sys.exit(__doc__)
     version, notes = newest(); tag = sys.argv[2].removeprefix('v')
     if tag != version: sys.exit(f'Tag v{tag}, but the newest entry of CHANGELOG.md is {version}')

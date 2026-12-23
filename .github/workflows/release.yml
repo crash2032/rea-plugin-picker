@@ -1,3 +1,4 @@
+# The macOS file is built by tools/release.sh on a Mac, because GitHub often has no free macOS machines.
 # Every push: tests and test builds. A tag such as v1.0.0: also publishes the release and updates index.xml for ReaPack.
 name: Build
 on:
@@ -15,15 +16,9 @@ jobs:
         with: { python-version: '3.12' }
       - run: sudo apt-get update && sudo apt-get install -y libcairo2 fonts-liberation && pip install lupa cairocffi
       - run: python3 tests/test_picker.py
+      - run: python3 tools/index.py mac
       - if: startsWith(github.ref, 'refs/tags/')
         run: python3 tools/index.py check "$GITHUB_REF_NAME"
-  mac:
-    runs-on: macos-15
-    steps:
-      - uses: actions/checkout@v4
-      - run: sh tools/build-mac.sh && lipo -info dist/reaper_pluginpicker.dylib
-      - uses: actions/upload-artifact@v4
-        with: { name: mac, path: dist/ }
   windows-linux:
     runs-on: ubuntu-24.04
     steps:
@@ -36,7 +31,7 @@ jobs:
         with: { name: windows-linux, path: dist/ }
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [test, mac, windows-linux]
+    needs: [test, windows-linux]
     runs-on: ubuntu-24.04
     permissions: { contents: write }
     env: { GH_TOKEN: '${{ github.token }}' }
@@ -44,6 +39,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: { path: dist, merge-multiple: true }
+      - run: cp prebuilt/mac/reaper_pluginpicker.dylib dist/
       - name: Publish the files
         run: gh release create "$GITHUB_REF_NAME" dist/* --title "Plugin Picker ${GITHUB_REF_NAME#v}" --notes "See CHANGELOG.md. Install with ReaPack, see README.md." || gh release upload "$GITHUB_REF_NAME" dist/* --clobber
       - name: Update index.xml on main

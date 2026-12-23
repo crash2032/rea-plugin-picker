@@ -1,8 +1,8 @@
 #!/bin/sh
-# Builds dist/reaper_pluginpicker.dylib for Apple Silicon and Intel. Needs git and Xcode (or its command line tools).
+# Builds prebuilt/mac/reaper_pluginpicker.dylib for Apple Silicon and Intel. Needs git and Xcode (or its command line tools).
 set -e
 cd "$(dirname "$0")/.."
-D=.deps; mkdir -p $D dist
+D=.deps; O=prebuilt/mac; mkdir -p $D $O
 [ -d $D/reaper-sdk ] || git clone -q --depth 1 https://github.com/justinfrankel/reaper-sdk $D/reaper-sdk
 [ -d $D/WDL ] || git clone -q --depth 1 https://github.com/justinfrankel/WDL $D/WDL
 [ -e $D/reaper-sdk/WDL ] || ln -s ../WDL/WDL $D/reaper-sdk/WDL
@@ -12,5 +12,7 @@ clang++ $F -fno-exceptions -fno-rtti -I$D/reaper-sdk/sdk -c src/reaper_pluginpic
 clang++ $F -fobjc-arc -Wall -c src/picker_view.mm -o $D/view.o
 clang++ $A -dynamiclib $D/ext.o $D/view.o -framework Cocoa -framework QuartzCore -framework ImageIO -o $D/new.dylib
 codesign -s - -f $D/new.dylib 2>/dev/null || true
-mv -f $D/new.dylib dist/reaper_pluginpicker.dylib
-echo "BUILT dist/reaper_pluginpicker.dylib"
+mv -f $D/new.dylib $O/reaper_pluginpicker.dylib
+# lets GitHub notice when the sources were changed and this file was not rebuilt
+cat src/picker_view.h src/picker_view.mm src/reaper_pluginpicker.cpp | shasum -a 256 | cut -c1-64 > $O/source.sha256
+echo "BUILT $O/reaper_pluginpicker.dylib"
