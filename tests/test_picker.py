@@ -1,0 +1,72 @@
+"""The controller script against a stand-in for REAPER and for the overlay (the overlay itself is tested in REAPER)."""
+from helpers import *
+install(); s=Sim(vw=1440,vh=900); wire(s); P='PluginPicker.lua'
+def go(): s.log.clear(); s.events=[]; s.said=s.box=None; s.run(P); s.step(2); assert s.open
+def send(ev,name=None,*a,n=12): s.events.append('\t'.join([ev]+([s.view['fx'][name]['uid']] if name else [])+[str(x) for x in a])); s.step(n)
+def over(): s.step(3); assert s.dead and not s.open
+def cats(n='HardStop'): return s.view['fx'][n]['cats']
+go(); v=s.view
+assert len(v['fx'])>50 and s.target=='Add to: 1 · Vocal' and 'Clipper' in v['cats']['fx'] and v['cats']['inst']==['Instruments'] and v['cats']['fx'][0]=='EQ' and {f['cats'] for f in v['fx'].values() if f['inst']=='1'}=={'Instruments'} and not {'Synth','Instrument','Drum Instrument'}&set(v['cats']['fx']) and v['fx']['Massive']['kind']=='Synth' and v['opt']['thumb']=='120'
+assert not any(n.startswith('ReaComp') or n.startswith('AUDelay') for n in v['fx'])
+# click: the overlay closes first, then the plugin is added, opened and photographed
+assert v['fx']['HardStop']['has']=='0'
+send('add','HardStop',0,n=1); assert not s.open and not adds(s); s.step(12); assert adds(s)[0][1:3]==('VST3: HardStop (Raytown Productions)','Vocal'); s.step(200); over()
+assert len(os.listdir(D+'thumbs'))==2; go(); assert s.view['fx']['HardStop']['has']=='1' and s.view['fx']['HardStop']['uses']=='1'
+# Shift+click keeps it open
+send('add','HardStop',1); assert s.open and len(adds(s))==1 and 'HardStop' in s.said
+# menu
+send('fav','HardStop'); assert s.view['fx']['HardStop']['fav']=='1'
+send('cat','HardStop','Tape'); assert cats()=='Tape'
+s.inp='Mine; EQ'; send('custom','HardStop','Tape',40,'hard'); assert cats()=='Mine|EQ' and s.open and s.view['opt']['offset']=='40' and s.view['opt']['query']=='hard'
+send('auto','HardStop'); assert cats()=='Clipper',cats()
+send('hide','HardStop'); assert s.view['fx']['HardStop']['hidden']=='1'; send('hide','HardStop')
+send('delprev','HardStop'); assert s.view['fx']['HardStop']['has']=='0' and not os.listdir(D+'thumbs')
+s.events.append('thumb\t150'); s.step(); assert s.ext['thumb']=='150'
+s.events.append('add\tgone\t0'); s.step(2); assert s.open
+s.events.append('close'); over()
+# new track
+n=len(s.tracks); go(); assert s.view['opt']['thumb']=='150'; send('addnew','HardStop'); s.step(200); assert len(s.tracks)==n+1; over()
+# nothing selected: a click does nothing and says nothing, or adds a track, as set
+for t in s.tracks: t['sel']=False
+go(); n=len(s.tracks); assert s.target=='',s.target
+for f in ('TDR Nova','Kontakt 8'): send('add',f,0); assert s.open and not adds(s) and len(s.tracks)==n and s.said is None and s.box is None
+send('add','TDR Nova',1); assert s.open and not adds(s); s.events.append('close'); over()
+s.ext['notrack']='1'; go(); assert s.target=='Add to: new track'
+send('add','TDR Nova',0); assert adds(s)[0][2]=='TDR Nova' and len(s.tracks)==n+1 and [t for t in s.tracks if t['sel']]==[s.tracks[-1]]; s.step(200); over()
+for t in s.tracks: t['sel']=False
+go(); send('add','TDR Nova',1); send('add','HardStop',1); assert s.open and len(s.tracks)==n+2 and len(s.tracks[-1]['fx'])==2 and s.target.endswith('TDR Nova'); s.events.append('close'); over(); del s.ext['notrack']
+# drag onto a track, and onto nothing
+go(); send('drag','HardStop'); assert s.label=='HardStop'; s.trackat=s.tracks[1]; s.step(); assert s.label.startswith('→'); send('drop','HardStop',5,5); assert len(adds(s))==1; s.step(200); over()
+s.trackat=None; go(); send('drag','HardStop'); send('drop','HardStop',5,5); assert not adds(s); over()
+# called from an FX window: the plugin goes into that chain, whatever is selected
+s.tracks[0]['name']='Track 9 (input FX chain)'
+for title,name,rec,label in (('FX: Track 1 "Track 9 (input FX chain)"','Track 9 (input FX chain)',False,'1 · Track 9 (input FX chain)'),('FX: Track 2 (input FX chain)',s.tracks[1]['name'],True,None),('FX: Master Track','MASTER',False,'Master'),('FX: Monitoring','MASTER',True,'Monitoring FX')):
+    s.ext['chain']=title; go(); assert 'chain' not in s.ext and (not label or s.target=='Add to: '+label),s.target
+    send('add','TDR Nova',0); a=adds(s); assert len(a)==1 and a[0][2]==name and a[0][4]==rec,(title,a); s.step(200); over(); assert [l for l in s.log if l[0]=='show'][-1][2]==1
+s.ext['chain']='FX: Item "x"'; go(); send('add','TDR Nova',0); assert any(l[0]=='takeadd' for l in s.log) and ('takeshow',0,1) in s.log; over()
+s.ext['chain']='FX: Track 77'; go(); assert '77' not in s.target; s.events.append('close'); over(); s.tracks[0]['name']='Vocal'
+# a plugin that does not load
+s.tracks[0]['sel']=True; s.fails={f[0] for f in s.fx}; go(); send('add','TDR Nova',0); assert s.box and not s.open; over(); s.fails=set()
+# removed from disk: gone from the list
+p=next(i for f,i in s.fx if 'HardStop' in f); shutil.rmtree(p); go(); assert 'HardStop' not in s.view['fx']; os.makedirs(p); s.events.append('close'); over()
+# other windows
+for ev,f in (('settings','Settings'),('scan','Scan')): go(); s.events.append(ev); over(); assert s.cmds[-1].endswith(f+'.lua')
+go(); send('retake','HardStop','Clipper',60,'x'); over(); assert s.ext['retake'] and s.ext['view']=='Clipper\n60\nx'; del s.ext['retake']
+go(); assert s.view['opt']['filter']=='Clipper' and s.view['opt']['offset']=='60' and 'view' not in s.ext; s.events.append('close'); over()
+s.run('PluginPicker_Settings.lua'); s.step(3); s.shot('/tmp/settings.png'); n=len(s.exec); s.click(150,560); assert s.exec[n:]==['/usr/bin/open https://abyss-prod.com/'] and s.cursor==32649; s.click(200,428); assert s.ext['notrack']=='1',s.ext; s.shot('/tmp/settings.png'); s.click(60,428); assert s.ext['notrack']=='0'; s.run('PluginPicker_Scan.lua'); s.step(9)
+# REAPER goes down while a plugin loads: that plugin is left out, the recapture goes on with the rest
+s.ext['scan_all']='1'; s.run('PluginPicker_Scan.lua'); s.step(3); s.click(445,388); s.step(400)
+j=open(D+'scanning.txt').read(); rest=open(D+'scan-rest.txt').read().split(); assert j and rest and j not in rest
+had=[l[1] for l in s.log if l[0]=='add']; s.new(); s.projects=['P0']; s.cur=0; s.tracks=s.ptracks['P0']; s.log.clear()
+s.run('PluginPicker_Scan.lua'); s.step(3); assert not os.path.exists(D+'scan-rest.txt') and [l for l in open(D+'plugins.tsv') if l.startswith(j+'\t')][0].split('\t')[7].strip()=='crashed'; s.shot('/tmp/scan.png')
+s.click(445,388); s.step(12); assert open(D+'scanning.txt').read()==rest[0],(open(D+'scanning.txt').read(),rest[:2])
+s.ext.pop('scan_all',None); s.click(445,388); s.step(3); assert not os.path.exists(D+'scanning.txt') and not os.path.exists(D+'scan-rest.txt')
+s.ext['scan_all']='1'; s.run('PluginPicker_Scan.lua'); s.step(3); s.click(445,388); s.step(12); assert open(D+'scanning.txt').read()!=j and j not in open(D+'scan-rest.txt').read().split(); s.click(445,388); s.step(3)
+# REAPER start: pictures only
+s.open=False; s.ext['preload']='1'; s.run(P); assert s.preloaded and not s.open and 'preload' not in s.ext
+# Windows and Linux: the extension takes the picture, folders cannot be opened as files, sites open differently
+for system,cut,opens in (('Win64','27','cmd.exe'),('Other','27','xdg-open')):
+    install(); s=Sim(vw=1440,vh=900); wire(s); s.system=system; s.ext.pop('crop',None); go(); assert s.view['opt']['crop']==cut and len(s.view['fx'])>50
+    send('add','HardStop',0); s.step(200); over(); assert s.captured=='hwnd' and not any('capture.sh' in c for c in s.exec) and len(os.listdir(D+'thumbs'))==2
+    s.run('PluginPicker_Settings.lua'); s.step(3); s.click(150,560); assert opens in s.exec[-1]
+print('ALL OK')

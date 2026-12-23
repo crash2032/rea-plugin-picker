@@ -1,0 +1,62 @@
+# Every push: tests and test builds. A tag such as v1.0.0: also publishes the release and updates index.xml for ReaPack.
+name: Build
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+    paths-ignore: ['index.xml']
+  pull_request:
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - run: sudo apt-get update && sudo apt-get install -y libcairo2 fonts-liberation && pip install lupa cairocffi
+      - run: python3 tests/test_picker.py
+      - if: startsWith(github.ref, 'refs/tags/')
+        run: python3 tools/index.py check "$GITHUB_REF_NAME"
+  mac:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - run: sh tools/build-mac.sh && lipo -info dist/reaper_pluginpicker.dylib
+      - uses: actions/upload-artifact@v4
+        with: { name: mac, path: dist/ }
+  windows-linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - run: sudo apt-get update && sudo apt-get install -y mingw-w64 && pip install ziglang==0.17.1
+      - run: sh tools/build-linux-windows.sh
+      - uses: actions/upload-artifact@v4
+        with: { name: windows-linux, path: dist/ }
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [test, mac, windows-linux]
+    runs-on: ubuntu-24.04
+    permissions: { contents: write }
+    env: { GH_TOKEN: '${{ github.token }}' }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { path: dist, merge-multiple: true }
+      - name: Publish the files
+        run: gh release create "$GITHUB_REF_NAME" dist/* --title "Plugin Picker ${GITHUB_REF_NAME#v}" --notes "See CHANGELOG.md. Install with ReaPack, see README.md." || gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+      - name: Update index.xml on main
+        run: |
+          git fetch origin main
+          cp -r dist /tmp/dist
+          git show origin/main:index.xml > index.xml 2>/dev/null || rm -f index.xml
+          python3 tools/index.py add "$GITHUB_REF_NAME" "$(git rev-parse HEAD)" /tmp/dist
+          cp index.xml /tmp/index.xml
+          git checkout -f -B main origin/main
+          cp /tmp/index.xml index.xml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add index.xml
+          git commit -m "ReaPack index: $GITHUB_REF_NAME"
+          git push origin main
