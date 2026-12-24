@@ -126,9 +126,39 @@ static void startup_timer()
   if (++ticks < 90) return;                      // about three seconds
   g_register("-timer", (void *)startup_timer);
   const char *on = GetExtState("PluginPicker", "resident");
-  if (on && !strcmp(on, "0")) return;
-  SetExtState("PluginPicker", "preload", "1", false);
+  SetExtState("PluginPicker", "preload", on && !strcmp(on, "0") ? "2" : "1", false);
   run_script(g_items[0].script);
+}
+
+// ---- a key of the Stream Deck plugin was pressed: it leaves a small file, the script adds the plugin and answers
+static bool deck_take(char *text, int size)      // reads and removes the file
+{
+  static char path[2100];
+  if (!path[0]) snprintf(path, sizeof(path), "%s/Data/PluginPicker/deck-command.txt", GetResourcePath());
+#ifdef _WIN32
+  static wchar_t wide[2100];
+  if (!wide[0]) MultiByteToWideChar(CP_UTF8, 0, path, -1, wide, 2100);
+  FILE *f = _wfopen(wide, L"rb");
+#else
+  FILE *f = fopen(path, "rb");
+#endif
+  if (!f) return false;
+  const size_t n = fread(text, 1, size - 1, f);
+  text[n] = 0;
+  fclose(f);
+#ifdef _WIN32
+  return _wremove(wide) == 0 && n > 0;
+#else
+  return remove(path) == 0 && n > 0;
+#endif
+}
+static void deck_timer()
+{
+  static bool started;
+  char text[1024];
+  const bool got = deck_take(text, sizeof(text));
+  if (got && started) { SetExtState("PluginPicker", "deck_add", text, false); run_script("PluginPicker_Deck.lua"); }
+  started = true;                                // a file from before the start is only removed
 }
 
 #ifdef __APPLE__
@@ -152,6 +182,7 @@ static void *va_capture(void **a, int n) { return (void *)(n >= 3 ? PPCapture(a[
 static void *va_debug(void **a, int n)   { return (void *)(n >= 1 ? PPViewDebug(ARG(0)) : ""); }
 struct Api { const char *name; void *func; void *vararg; const char *def; };
 #define API(n, f, v, d) { "API_PluginPicker_" n "\0APIvararg_PluginPicker_" n "\0APIdef_PluginPicker_" n "\0", (void *)f, (void *)v, d }
+// Types: ReaScript takes only its basic ones here. A window is void*, HWND is refused when a script calls the function.
 static const Api g_api[] = {
   API("ViewOpen",      PPViewOpen,      va_open,    "bool\0const char*\0file\0Plugin Picker internal: shows the overlay."),
   API("ViewRefresh",   PPViewRefresh,   va_refresh, "bool\0const char*\0file\0Plugin Picker internal: new data for the open overlay."),
@@ -161,7 +192,7 @@ static const Api g_api[] = {
   API("ViewTarget",    PPViewTarget,    va_target,  "void\0const char*\0text\0Plugin Picker internal: name of the destination."),
   API("ViewDragLabel", PPViewDragLabel, va_label,   "void\0const char*\0text\0Plugin Picker internal: label under a dragged plugin."),
   API("ViewPreload",   PPViewPreload,   va_preload, "void\0const char*\0file\0Plugin Picker internal: reads thumbnails ahead."),
-  API("Capture",       PPCapture,       va_capture, "const char*\0HWND,const char*,const char*\0hwnd,big,small\0Plugin Picker internal: saves a picture of a plugin window (Windows, Linux)."),
+  API("Capture",       PPCapture,       va_capture, "const char*\0void*,const char*,const char*\0hwnd,big,small\0Plugin Picker internal: saves a picture of a plugin window (Windows, Linux)."),
   API("ViewDebug",     PPViewDebug,     va_debug,   "const char*\0const char*\0command\0Plugin Picker internal: used by the tests."),
 };
 
@@ -287,7 +318,7 @@ EXPORT int ReaperPluginEntry(HINSTANCE, reaper_plugin_info_t *rec)
     rec->Register(reg, f.func); rec->Register(va, f.vararg); rec->Register(def, (void *)f.def);
   }
   g_register = rec->Register;
-  if (GetExtState && SetExtState) rec->Register("timer", (void *)startup_timer);
+  if (GetExtState && SetExtState) { rec->Register("timer", (void *)startup_timer); rec->Register("timer", (void *)deck_timer); }
 
 #ifdef __APPLE__
   if (!g_swell) find_swell();

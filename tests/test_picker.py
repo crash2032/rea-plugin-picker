@@ -57,19 +57,34 @@ go(); assert s.view['opt']['filter']=='Clipper' and s.view['opt']['offset']=='60
 s.run('PluginPicker_Settings.lua'); s.step(3); s.shot('/tmp/settings.png'); n=len(s.exec); s.click(150,560); assert s.exec[n:]==['/usr/bin/open https://abyss-prod.com/'] and s.cursor==32649; s.click(200,428); assert s.ext['notrack']=='1',s.ext; s.shot('/tmp/settings.png'); s.click(60,428); assert s.ext['notrack']=='0'; s.run('PluginPicker_Scan.lua'); s.step(9)
 # REAPER goes down while a plugin loads: that plugin is left out, the recapture goes on with the rest
 s.ext['scan_all']='1'; s.run('PluginPicker_Scan.lua'); s.step(3); s.click(445,388); s.step(400)
-j=open(D+'scanning.txt').read(); rest=open(D+'scan-rest.txt').read().split(); assert j and rest and j not in rest
+j=open(D+'scan-now.txt').read(); rest=open(D+'scan-rest.txt').read().split(); assert j and rest and j not in rest
 had=[l[1] for l in s.log if l[0]=='add']; s.new(); s.projects=['P0']; s.cur=0; s.tracks=s.ptracks['P0']; s.log.clear()
 s.run('PluginPicker_Scan.lua'); s.step(3); assert not os.path.exists(D+'scan-rest.txt') and [l for l in open(D+'plugins.tsv') if l.startswith(j+'\t')][0].split('\t')[7].strip()=='crashed'; s.shot('/tmp/scan.png')
-s.click(445,388); s.step(12); assert open(D+'scanning.txt').read()==rest[0],(open(D+'scanning.txt').read(),rest[:2])
-s.ext.pop('scan_all',None); s.click(445,388); s.step(3); assert not os.path.exists(D+'scanning.txt') and not os.path.exists(D+'scan-rest.txt')
-s.ext['scan_all']='1'; s.run('PluginPicker_Scan.lua'); s.step(3); s.click(445,388); s.step(12); assert open(D+'scanning.txt').read()!=j and j not in open(D+'scan-rest.txt').read().split(); s.click(445,388); s.step(3)
+s.click(445,388); s.step(12); assert open(D+'scan-now.txt').read()==rest[0],(open(D+'scan-now.txt').read(),rest[:2])
+s.ext.pop('scan_all',None); s.click(445,388); s.step(3); assert not os.path.exists(D+'scan-now.txt') and not os.path.exists(D+'scan-rest.txt')
+s.ext['scan_all']='1'; s.run('PluginPicker_Scan.lua'); s.step(3); s.click(445,388); s.step(12); assert open(D+'scan-now.txt').read()!=j and j not in open(D+'scan-rest.txt').read().split(); s.click(445,388); s.step(3)
 # REAPER start: pictures only
 s.open=False; s.ext['preload']='1'; s.run(P); assert s.preloaded and not s.open and 'preload' not in s.ext
 # Windows and Linux: the extension takes the picture, folders cannot be opened as files, sites open differently
 for system,cut,opens in (('Win64','27','cmd.exe'),('Other','27','xdg-open')):
-    install(); s=Sim(vw=1440,vh=900); wire(s); s.system=system; s.ext.pop('crop',None); go(); assert s.view['opt']['crop']==cut and len(s.view['fx'])>50
+    install(); s=Sim(vw=2880,vh=1800); wire(s); s.system=system; s.ext.pop('crop',None); go(); assert s.view['opt']['crop']==cut and len(s.view['fx'])>50
     send('add','HardStop',0); s.step(200); over(); assert s.captured=='hwnd' and not any('capture.sh' in c for c in s.exec) and len(os.listdir(D+'thumbs'))==2
-    s.run('PluginPicker_Settings.lua'); s.step(3); s.click(150,560); assert opens in s.exec[-1]
+    s.run('PluginPicker_Settings.lua'); s.step(3); s.click(150,560); assert opens in s.exec[-1]; assert (s.G.w,s.G.h)==(1520,1200),(s.G.w,s.G.h); s.shot('/tmp/settings_win.png')
+    # an error in the script while scanning: everything is put away, the plugin is not called crashed
+    s.r_PluginPicker_Capture=lambda *a: 1/0; s.projects=['P0']; s.cur=0; s.ext['scan_all']='1'; n=len(s.projects)
+    s.run('PluginPicker_Scan.lua'); s.step(3); assert (s.G.w,s.G.h)==(1040,840); s.click(445,388); s.step(400)
+    assert [l for l in s.log if l[0]=='console'] and not os.path.exists(D+'scan-now.txt') and not os.path.exists(D+'scan-rest.txt') and s.cur==0
+    s.run('PluginPicker_Scan.lua'); s.step(3); assert 'crashed' not in open(D+'plugins.tsv').read()
+# "Retry skipped" takes both kinds
+s.G.x=0; f=open(D+'plugins.tsv','a'); f.write('hardstop__raytown_productions\t\t\t\t\t\t\tcrashed\n'); f.close()
+s.run('PluginPicker_Settings.lua'); s.step(3); s.click(450,561); assert 'crashed' not in open(D+'plugins.tsv').read()
+# a small screen: the window stays inside it
+s=Sim(vw=1366,vh=768); s.system='Win64'; wire(s); s.run('PluginPicker_Settings.lua'); s.step(3); assert s.G.w<=1346 and s.G.h<=708
+# REAPER refuses other types when a script calls a function of an extension
+src=open(os.path.dirname(HERE)+'/src/reaper_pluginpicker.cpp').read(); api=re.findall(r'API\("\w+",[^"]+"([^"]+)"\)',src); assert len(api)==10
+for d in api:
+    ret,types=d.split('\\0')[:2]; assert {ret,*types.split(',')}<={'','void','bool','int','double','const char*','void*'},d
+
 # categories are REAPER's own; one plugin list, tags by file name
 def lst(fx,tags,**ext):
     install(); open('/tmp/rp/reaper-fxtags.ini','w').write('[category]\n'+''.join('%s=%s\n'%t for t in tags.items()))

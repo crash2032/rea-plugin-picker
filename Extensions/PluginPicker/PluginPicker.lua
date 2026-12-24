@@ -4,7 +4,7 @@
 local dir = debug.getinfo(1, "S").source:match("^@(.*[/\\])")
 local C = dofile(dir .. "core.lua")
 local r, cfg = reaper, C.cfg
-local FILE = C.data .. "/view.tsv"
+local FILE = C.VIEW
 
 -- 1: running the script again ends this copy, 2: and starts a new one, 4/8: toolbar state on/off
 local function options(f) if r.set_action_options then r.set_action_options(f) end end
@@ -30,48 +30,12 @@ local function target_text()
   return "Add to tracks: " .. #t
 end
 
----------------------------------------------------------------- list for the overlay
-local function write_view(state)
-  local out = {}
-  local function clean(s) return (tostring(s):gsub("[\t\r\n]", " ")) end
-  local function opt(k, v) out[#out+1] = "O\t" .. k .. "\t" .. clean(v) end
-  local seen, inst, fx, all, missing = {}, {}, {}, {}, 0
-  for _, p in ipairs(list) do
-    for _, c in ipairs(p.cats) do
-      if c ~= C.INST and not seen[c] then seen[c] = 1; all[#all+1] = c end
-      if p.mem.hidden ~= 1 and seen[c] ~= 2 then seen[c] = 2; table.insert(c == C.INST and inst or fx, c) end
-    end
-    if p.mem.hidden ~= 1 and not p.has and p.mem.status ~= "failed" and p.mem.status ~= "crashed" then missing = missing + 1 end
-  end
-  if not seen[C.OTHER] then all[#all+1] = C.OTHER end
-  table.sort(fx, C.before); table.sort(all, C.before)
-  for _, k in ipairs({ "thumb", "crop", "dim", "names", "blur" }) do opt(k, cfg[k]) end
-  opt("missing", missing)
-  opt("target", target_text())
-  for k, v in pairs(state or {}) do opt(k, v) end
-  out[#out+1] = "C\tinst\t" .. clean(table.concat(inst, "|"))
-  out[#out+1] = "C\tfx\t" .. clean(table.concat(fx, "|"))
-  out[#out+1] = "C\tallinst\t" .. C.INST
-  out[#out+1] = "C\tallfx\t" .. clean(table.concat(all, "|"))
-  local order = {}
-  for i, p in ipairs(list) do order[i] = p end
-  table.sort(order, function(a, b)
-    local x, y = a.cats[1], b.cats[1]
-    if x ~= y then return x == C.INST or y ~= C.INST and C.before(x, y) end
-    if a.lname ~= b.lname then return a.lname < b.lname end
-    return a.uid < b.uid
-  end)
-  for _, p in ipairs(order) do
-    local m = p.mem
-    out[#out+1] = table.concat({ "P", p.uid, clean(p.disp), clean(p.vendor), clean(table.concat(p.cats, "|")), p.inst and 1 or 0, p.has and 1 or 0,
-      m.w or 0, m.h or 0, m.ver or 0, m.fav or 0, m.hidden or 0, m.uses or 0, m.last or 0, p.small, p.big, clean(p.kind) }, "\t")
-  end
-  C.write(FILE, table.concat(out, "\n") .. "\n")
-end
+local function write_view(state) C.write_view(list, target_text(), state) end
 
 ---------------------------------------------------------------- actions
 local mode, job, wait = "ui", nil, nil     -- ui | drag | insert | capture | done
-local function finish() mode = "done" end
+local changed                              -- something was added or photographed: Stream Deck shows that too
+local function finish() mode = "done"; if changed then changed = nil; write_view() end end
 local function close(animated) r.PluginPicker_ViewClose(animated and true or false) end
 local function refresh() load_list(); write_view(); r.PluginPicker_ViewRefresh(FILE) end
 
@@ -81,6 +45,7 @@ local function insert_chain(p, keep)
     if mode == "ui" then r.PluginPicker_ViewSay(err) else r.MB(err, "Plugin Picker", 0); finish() end
     return
   end
+  changed = true
   if keep then r.PluginPicker_ViewSay("Added: " .. p.disp); return end
   if dest.take then r.TakeFX_Show(dest.take, fx, 1); finish(); return end
   if cfg.autocap == 1 and not p.has and not dest.rec then          -- once in a window of its own for the picture, then back into the chain
@@ -102,6 +67,7 @@ local function insert(p, tracks, newtrack, keep)
     if mode == "ui" then r.PluginPicker_ViewSay(fx) else r.MB(fx, "Plugin Picker", 0); finish() end
     return
   end
+  changed = true
   if keep then r.PluginPicker_ViewSay("Added: " .. p.disp); return end
   if cfg.openfx == 1 then r.TrackFX_Show(tr, fx, 3) end
   if cfg.openfx == 1 and cfg.autocap == 1 and not p.has then
@@ -214,10 +180,12 @@ end
 
 ---------------------------------------------------------------- start
 load_list()
-if r.GetExtState("PluginPicker", "preload") == "1" then     -- REAPER has just started: only read the pictures
+local preload = r.GetExtState("PluginPicker", "preload")
+if preload ~= "" then                      -- REAPER has just started: 1 reads the pictures, 2 only writes the list for Stream Deck
   r.DeleteExtState("PluginPicker", "preload", false)
   write_view()
-  r.PluginPicker_ViewPreload(FILE)
+  C.deck_pointer()
+  if preload == "1" then r.PluginPicker_ViewPreload(FILE) end
   return
 end
 dest = C.chain(r.GetExtState("PluginPicker", "chain"))

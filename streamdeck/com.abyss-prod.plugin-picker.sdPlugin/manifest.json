@@ -1,0 +1,55 @@
+{
+	"$schema": "https://schemas.elgato.com/streamdeck/plugins/manifest.json",
+	"UUID": "com.abyss-prod.plugin-picker",
+	"Name": "Plugin Picker for REAPER",
+	"Version": "1.0.0.0",
+	"Author": "Abyss Sound Studio",
+	"Description": "Add plugins to the selected REAPER track from Stream Deck keys. One key per plugin, or a whole category that opens like a folder. Needs the Plugin Picker extension for REAPER.",
+	"URL": "https://github.com/crash2032/rea-plugin-picker",
+	"SupportURL": "https://github.com/crash2032/rea-plugin-picker/issues",
+	"Icon": "imgs/plugin",
+	"Category": "Plugin Picker for REAPER",
+	"CategoryIcon": "imgs/category-icon",
+	"CodePath": "bin/plugin.mjs",
+	"PropertyInspectorPath": "ui/inspector.html",
+	"SDKVersion": 2,
+	"Software": { "MinimumVersion": "7.1" },
+	"OS": [
+		{ "Platform": "mac", "MinimumVersion": "12" },
+		{ "Platform": "windows", "MinimumVersion": "10" }
+	],
+	"Nodejs": { "Version": "24" },
+	"Actions": [
+		{
+			"UUID": "com.abyss-prod.plugin-picker.plugin",
+			"Name": "Plugin",
+			"Tooltip": "Adds one plugin to the selected track",
+			"Icon": "imgs/action-plugin",
+			"Controllers": ["Keypad"],
+			"DisableCaching": true,
+			"States": [{ "Image": "imgs/key", "TitleAlignment": "bottom", "FontSize": 11, "FontStyle": "Bold" }]
+		},
+		{
+			"UUID": "com.abyss-prod.plugin-picker.category",
+			"Name": "Category",
+			"Tooltip": "Opens the plugins of a category like a folder",
+			"Icon": "imgs/action-category",
+			"Controllers": ["Keypad"],
+			"SupportedInMultiActions": false,
+			"DisableCaching": true,
+			"States": [{ "Image": "imgs/key", "TitleAlignment": "bottom", "FontSize": 11, "FontStyle": "Bold" }]
+		},
+		{
+			"UUID": "com.abyss-prod.plugin-picker.slot",
+			"Name": "Folder key",
+			"Tooltip": "Used inside an open category",
+			"Icon": "imgs/action-plugin",
+			"Controllers": ["Keypad"],
+			"VisibleInActionsList": false,
+			"SupportedInMultiActions": false,
+			"UserTitleEnabled": false,
+			"DisableCaching": true,
+			"States": [{ "Image": "imgs/blank", "TitleAlignment": "bottom", "FontSize": 11, "FontStyle": "Bold" }]
+		}
+	]
+}

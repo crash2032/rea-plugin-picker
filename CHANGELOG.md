@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.1.0
+
+- Stream Deck plugin: a key for one plugin, or for a whole category that opens like a folder, with the plugins' pictures. Install it from Settings
+- Windows, Linux: previews can be captured. REAPER refused the capture function ("unknown type HWND")
+- Windows, Linux: Settings and Scan open in the right size on scaled displays
+- An error in the scan script no longer marks the plugin as crashed
+- "Retry skipped" also retries plugins marked as crashed
+
 ## 1.0.2
 
 - Categories are now exactly the ones REAPER has for your plugins. Only All and Instruments are fixed

@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<style>
+	body { margin: 0; padding: 4px 12px 12px; background: #2d2d2d; color: #d8d8d8; font: 12px/1.4 -apple-system, "Segoe UI", sans-serif; }
+	.row { display: grid; grid-template-columns: 88px 1fr; gap: 10px; align-items: center; margin: 8px 0; }
+	.row > label:first-child { text-align: right; color: #b0b0b0; }
+	select, input[type=search] { width: 100%; box-sizing: border-box; height: 28px; padding: 0 8px; border: 1px solid transparent; border-radius: 3px; background: #3d3d3d; color: #eee; font: inherit; }
+	select:focus-visible, input:focus-visible, #list:focus-visible { outline: none; border-color: #f27a33; }
+	#list { height: 190px; overflow-y: auto; background: #262626; border: 1px solid transparent; border-radius: 3px; }
+	#list div { display: flex; justify-content: space-between; gap: 10px; padding: 4px 8px; cursor: pointer; white-space: nowrap; }
+	#list div:hover { background: #3a3a3a; }
+	#list div[aria-selected=true] { background: #b9531a; color: #fff; }
+	#list span:first-child { overflow: hidden; text-overflow: ellipsis; }
+	#list span:last-child { color: #8c8c8c; overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; max-width: 45%; }
+	#list div[aria-selected=true] span:last-child { color: #ffd9c4; }
+	.top { align-items: start; }
+	.top > label:first-child { padding-top: 5px; }
+	.check { display: flex; align-items: center; gap: 7px; cursor: pointer; }
+	.check input { accent-color: #f27a33; margin: 0; }
+	p { margin: 8px 0 0 98px; color: #a0a0a0; }
+	[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+	<div id="category" hidden>
+		<div class="row"><label for="cat">Category</label><select id="cat"></select></div>
+		<div class="row"><label for="cover">Picture</label><select id="cover"></select></div>
+		<div class="row"><span></span><label class="check"><input type="checkbox" id="onlyFav"> Only favorites</label></div>
+		<div class="row"><span></span><label class="check"><input type="checkbox" id="leave"> Go back after adding a plugin</label></div>
+	</div>
+	<div id="plugin" hidden>
+		<div class="row"><label for="from">Category</label><select id="from"></select></div>
+		<div class="row top"><label for="find">Plugin</label><div><input type="search" id="find" placeholder="Search" autocomplete="off" spellcheck="false" style="margin-bottom:4px"><div id="list" role="listbox" tabindex="0" aria-label="Plugins"></div></div></div>
+	</div>
+	<p id="note" hidden>No plugins yet. Start REAPER with Plugin Picker installed.</p>
+<script>
+let ws, uuid, action, settings = {}, data = { categories: [], plugins: [] };
+const $ = (id) => document.getElementById(id);
+const isPlugin = () => action.endsWith(".plugin");
+const save = (more) => { Object.assign(settings, more); ws.send(JSON.stringify({ event: "setSettings", context: uuid, payload: settings })); };
+const option = (value, text) => { const o = document.createElement("option"); o.value = value; o.textContent = text; return o; };
+const inCat = (c) => data.plugins.filter((p) => c === "All" || c === "Recent" || (c === "Favorites" ? p.fav : p.cats.includes(c)));
+
+function drawCategory() {
+	const cats = [...data.categories];
+	if (settings.category && !cats.includes(settings.category)) cats.push(settings.category);
+	$("cat").replaceChildren(...(settings.category ? [] : [option("", "Choose…")]), ...cats.map((c) => option(c, c)));
+	$("cat").value = settings.category || "";
+	const shown = inCat(settings.category || "All").filter((p) => p.has), other = data.plugins.filter((p) => p.has && !shown.includes(p));
+	const group = (label, l) => { const g = document.createElement("optgroup"); g.label = label; g.append(...l.map((p) => option(p.uid, p.name))); return g; };
+	$("cover").replaceChildren(option("", "Automatic"), ...(shown.length ? [group(settings.category || "All", shown)] : []), ...(other.length ? [group("Other plugins", other)] : []));
+	$("cover").value = settings.cover || "";
+	if ($("cover").selectedIndex < 0) $("cover").value = "";
+	$("onlyFav").checked = !!settings.onlyFav; $("leave").checked = !!settings.leave;
+}
+function drawFrom() {
+	const v = $("from").value || "All";
+	$("from").replaceChildren(...data.categories.filter((c) => c !== "Recent").map((c) => option(c, c)));
+	$("from").value = v;
+}
+function found() {
+	const q = $("find").value.toLowerCase().split(/\s+/).filter(Boolean);
+	return inCat($("from").value || "All").filter((p) => { const s = (p.name + " " + p.vendor + " " + p.cats.join(" ")).toLowerCase(); return q.every((w) => s.includes(w)); });
+}
+function drawList(reveal) {
+	$("list").replaceChildren(...found().map((p) => {
+		const d = document.createElement("div"), a = document.createElement("span"), b = document.createElement("span");
+		a.textContent = p.name; b.textContent = p.vendor; d.append(a, b); d.title = p.name + (p.vendor ? " · " + p.vendor : "");
+		d.setAttribute("role", "option"); d.setAttribute("aria-selected", p.uid === settings.uid);
+		d.onclick = () => { save({ uid: p.uid, name: p.name }); drawList(); };
+		return d;
+	}));
+	if (reveal) $("list").querySelector("[aria-selected=true]")?.scrollIntoView({ block: "nearest" });
+}
+function draw() {
+	$("note").hidden = data.plugins.length > 0;
+	if (isPlugin()) { drawFrom(); drawList(true); } else drawCategory();
+}
+$("cat").onchange = (e) => { save({ category: e.target.value, cover: "" }); drawCategory(); };
+$("cover").onchange = (e) => save({ cover: e.target.value });
+$("onlyFav").onchange = (e) => save({ onlyFav: e.target.checked });
+$("leave").onchange = (e) => save({ leave: e.target.checked });
+$("from").onchange = $("find").oninput = () => drawList(true);
+$("list").onkeydown = (e) => {
+	const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+	if (!step) return;
+	e.preventDefault();
+	const l = found(), p = l[Math.max(0, Math.min(l.length - 1, l.findIndex((x) => x.uid === settings.uid) + step))];
+	if (p) { save({ uid: p.uid, name: p.name }); drawList(true); }
+};
+
+window.connectElgatoStreamDeckSocket = (port, id, event, info, actionInfo) => {
+	uuid = id;
+	const a = JSON.parse(actionInfo);
+	action = a.action; settings = a.payload.settings || {};
+	$(isPlugin() ? "plugin" : "category").hidden = false;
+	ws = new WebSocket("ws://127.0.0.1:" + port);
+	ws.onopen = () => {
+		ws.send(JSON.stringify({ event, uuid }));
+		ws.send(JSON.stringify({ event: "sendToPlugin", action, context: uuid, payload: { event: "list" } }));
+	};
+	ws.onmessage = (m) => {
+		const e = JSON.parse(m.data);
+		if (e.event === "didReceiveSettings") { settings = e.payload.settings || {}; draw(); }
+		else if (e.event === "sendToPropertyInspector" && e.payload.plugins) { data = e.payload; draw(); }
+	};
+};
+</script>
+</body>
+</html>

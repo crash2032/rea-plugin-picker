@@ -38,7 +38,20 @@ On macOS allow REAPER in System Settings → Privacy & Security → Screen Recor
 
 Categories are the ones REAPER has for your plugins. Instruments share one category, plugins without a category are under Other. Change them in REAPER's FX browser, or in the picker with a right-click.
 
-Settings: Extensions → Plugin Picker → Settings. Previews, favorites and your category changes are kept in `Data/PluginPicker` inside the REAPER resource folder.
+## Stream Deck
+
+Extensions → Plugin Picker → Settings → **Install the Stream Deck plugin**. It needs the Stream Deck app 7.1 or newer on macOS or Windows. In the Stream Deck app, drag an action onto a key:
+
+- **Plugin** adds one plugin to the selected track. The key shows the plugin's own picture
+- **Category** opens the plugins of a REAPER category like a folder, with a key to go back. Any plugin can lend it its picture
+
+The first time you open a category, the Stream Deck app asks to install a profile. Allow it: that profile is the folder. Categories open on Stream Deck, Mini, XL, +, + XL and Neo. On Neo and other small devices, long categories are split into pages, favorites first.
+
+New plugins, pictures and categories reach the keys by themselves. REAPER has to be running to add a plugin.
+
+## Settings
+
+Extensions → Plugin Picker → Settings. Previews, favorites and your category changes are kept in `Data/PluginPicker` inside the REAPER resource folder.
 
 If a plugin takes REAPER down while it is being scanned, the next scan leaves it out and goes on.
 
@@ -52,8 +65,10 @@ If a plugin takes REAPER down while it is being scanned, the next scan leaves it
 | `src/picker_view_lice.cpp` | The overlay on Windows and Linux (LICE) |
 | `tools/build-mac.sh`, `tools/build-linux-windows.sh` | Build into `prebuilt/mac/` and `dist/` |
 | `tools/install-mac.sh` | Copy a working copy into REAPER |
+| `streamdeck/` | The Stream Deck plugin. `python3 tools/build-streamdeck.py` packs it for the settings window |
 | `tools/index.py` | Writes `index.xml` |
 | `tests/test_picker.py` | Runs the scripts without REAPER (`pip install lupa cairocffi`) |
+| `tests/test_streamdeck.py` | Runs the Stream Deck plugin without the Stream Deck app (Node 22 or newer) |
 | `tests/host/` | Runs the Windows and Linux extension in a stand-in for REAPER |
 
 ## License

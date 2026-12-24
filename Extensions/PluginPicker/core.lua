@@ -233,6 +233,68 @@ function C.load_list()
   return list
 end
 
+---------------------------------------------------------------- the list as a file, for the overlay and for Stream Deck
+C.VIEW = C.data .. "/view.tsv"
+function C.write_view(list, target, state)
+  local out = {}
+  local function clean(s) return (tostring(s):gsub("[\t\r\n]", " ")) end
+  local function opt(k, v) out[#out+1] = "O\t" .. k .. "\t" .. clean(v) end
+  local seen, inst, fx, all, missing = {}, {}, {}, {}, 0
+  for _, p in ipairs(list) do
+    for _, c in ipairs(p.cats) do
+      if c ~= C.INST and not seen[c] then seen[c] = 1; all[#all+1] = c end
+      if p.mem.hidden ~= 1 and seen[c] ~= 2 then seen[c] = 2; table.insert(c == C.INST and inst or fx, c) end
+    end
+    if p.mem.hidden ~= 1 and not p.has and p.mem.status ~= "failed" and p.mem.status ~= "crashed" then missing = missing + 1 end
+  end
+  if not seen[C.OTHER] then all[#all+1] = C.OTHER end
+  table.sort(fx, C.before); table.sort(all, C.before)
+  for _, k in ipairs({ "thumb", "crop", "dim", "names", "blur" }) do opt(k, C.cfg[k]) end
+  opt("missing", missing)
+  opt("target", target)
+  for k, v in pairs(state or {}) do opt(k, v) end
+  out[#out+1] = "C\tinst\t" .. clean(table.concat(inst, "|"))
+  out[#out+1] = "C\tfx\t" .. clean(table.concat(fx, "|"))
+  out[#out+1] = "C\tallinst\t" .. C.INST
+  out[#out+1] = "C\tallfx\t" .. clean(table.concat(all, "|"))
+  local order = {}
+  for i, p in ipairs(list) do order[i] = p end
+  table.sort(order, function(a, b)
+    local x, y = a.cats[1], b.cats[1]
+    if x ~= y then return x == C.INST or y ~= C.INST and C.before(x, y) end
+    if a.lname ~= b.lname then return a.lname < b.lname end
+    return a.uid < b.uid
+  end)
+  for _, p in ipairs(order) do
+    local m = p.mem
+    out[#out+1] = table.concat({ "P", p.uid, clean(p.disp), clean(p.vendor), clean(table.concat(p.cats, "|")), p.inst and 1 or 0, p.has and 1 or 0,
+      m.w or 0, m.h or 0, m.ver or 0, m.fav or 0, m.hidden or 0, m.uses or 0, m.last or 0, p.small, p.big, clean(p.kind) }, "\t")
+  end
+  return C.write(C.VIEW, table.concat(out, "\n") .. "\n")
+end
+
+---------------------------------------------------------------- Stream Deck
+C.DECK = C.dir .. "PluginPicker.streamDeckPlugin"
+-- A REAPER in an unusual place (portable) tells the Stream Deck plugin where its files are.
+function C.deck_pointer(now)
+  if C.os == "linux" or not (now or r.GetExtState("PluginPicker", "deck") == "1") then return end
+  local base = C.os == "win" and os.getenv("APPDATA") or C.os == "mac" and os.getenv("HOME") and os.getenv("HOME") .. "/Library/Application Support"
+  if not base then return end
+  r.RecursiveCreateDirectory(base .. "/PluginPicker", 0)
+  if C.read(base .. "/PluginPicker/reaper.txt") ~= C.data then C.write(base .. "/PluginPicker/reaper.txt", C.data) end
+end
+-- version in the Stream Deck app, version that comes with this script; nil: none
+function C.deck_versions()
+  local s = C.read(C.DECK)
+  return C.read(C.data .. "/deck-version.txt"), s and s:match('"UUID": "com%.abyss%-prod%.plugin%-picker".-"Version": "([%d%.]+)"')
+end
+function C.deck_install()
+  C.deck_pointer(true)
+  r.SetExtState("PluginPicker", "deck", "1", true)
+  if C.os == "mac" then r.ExecProcess('/usr/bin/open "' .. C.DECK .. '"', -1)
+  else r.ExecProcess('cmd.exe /C start "" "' .. C.DECK:gsub("/", "\\") .. '"', -1) end
+end
+
 ---------------------------------------------------------------- inserting
 function C.targets()
   local t = {}
@@ -396,6 +458,17 @@ G.S = 1
 G.font = C.os == "mac" and "Helvetica Neue" or C.os == "win" and "Segoe UI" or "Arial"
 function G.setup()
   G.S = (gfx.ext_retina and gfx.ext_retina > 1) and gfx.ext_retina or 1
+  -- macOS counts windows in points. Windows and Linux count pixels, so the window has to grow with the display scale
+  local o = G.opened
+  if o and C.os ~= "mac" then
+    local vx, vy, vw, vh = G.viewport()
+    G.S = math.max(1, math.min(G.S, (vw - 20) / o.w, (vh - 60) / o.h))
+    if not o.done and G.S > 1 then
+      local w, h = math.floor(o.w * G.S + .5), math.floor(o.h * G.S + .5)
+      gfx.init("", w, h, 0, o.x or math.floor(vx + (vw - w)/2), o.y or math.floor(vy + (vh - h)/2))
+    end
+    o.done = true
+  end
   local function f(i, sz, fl) gfx.setfont(i, G.font, math.floor(sz * G.S + .5), fl and string.byte(fl) or 0) end
   f(1, 12); f(2, 13, "b"); f(3, 11); f(4, 17); f(5, 20, "b"); f(6, 15, "b"); f(7, 30, "b"); f(8, 16); f(9, 25); f(10, 14)
 end
@@ -449,7 +522,13 @@ function G.open(title, w, h)
   if vw < 200 then vx, vy, vw, vh = 0, 0, 1440, 900 end
   w, h = math.min(w, vw - 20), math.min(h, vh - 60)
   gfx.ext_retina = 1
+  G.opened = { w = w, h = h }
   gfx.init(title, w, h, 0, math.floor(vx + (vw - w)/2), math.floor(vy + (vh - h)/2))
+end
+function G.move(x, y)
+  local o = G.opened
+  o.x, o.y = x, y
+  gfx.init("", o.w, o.h, 0, x, y)
 end
 C.BG = .115
 

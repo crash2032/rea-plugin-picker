@@ -86,7 +86,7 @@ local function choice(label, k, names, x, y, w)
   return y + 25*S
 end
 
-local quit
+local quit, deck_t, deck_label
 local function draw()
   local W, H = gfx.w, gfx.h
   G.gray(C.BG); gfx.rect(0, 0, W, H, 1)
@@ -94,7 +94,7 @@ local function draw()
   local y = head("Plugins to show", x, 16*S)
   y = check("VST3", "vst3", x, y, w, reload)
   y = check("CLAP", "clap", x, y, w, reload)
-  y = check("AU", "au", x, y, w, reload)
+  if C.os == "mac" then y = check("AU", "au", x, y, w, reload) end
   y = check("VST2", "vst2", x, y, w, reload)
   y = check("JS", "js", x, y, w, reload)
   y = check("Built-in plugins (system and REAPER)", "stock", x, y, w, reload)
@@ -118,7 +118,8 @@ local function draw()
   y = slider("Editor dimming", "dim", 30, 95, x2, y, w2, function(v) return v .. "%" end)
   y = slider("Delay before capture", "delay", 5, 60, x2, y, w2, function(v) return ("%.1f s"):format(v / 10) end)
   y = slider("Crop from top (REAPER frame)", "crop", 0, 120, x2, y, w2, function(v) return v .. " px" end)
-  local ph = H - y - 126*S
+  local deck = C.os ~= "linux"
+  local ph = H - y - (deck and 164 or 126)*S
   G.gray(.07); gfx.rect(x2, y, w2, ph, 1)
   if sample then
     local iw, ih = gfx.getimgdim(1)
@@ -138,10 +139,18 @@ local function draw()
   button("Recapture all", x2 + half + 8*S, y, half, function() r.SetExtState("PluginPicker", "scan_all", "1", false); quit = true; C.run("PluginPicker_Scan.lua") end)
   y = y + 38*S
   button("Retry skipped", x2, y, half, function()
-    for _, e in pairs(C.db) do if e.status == "failed" then e.status = nil end end
+    for _, e in pairs(C.db) do if e.status == "failed" or e.status == "crashed" then e.status = nil end end
     C.save_db(); quit = true; C.run("PluginPicker_Scan.lua")
   end)
   button("Open picker", x2 + half + 8*S, y, half, function() quit = true; C.run("PluginPicker.lua") end)
+  if deck then
+    if not deck_t or r.time_precise() > deck_t then
+      local has, new = C.deck_versions()
+      deck_t = r.time_precise() + 2
+      deck_label = not has and "Install the Stream Deck plugin" or has == new and "Stream Deck plugin installed. Install again" or "Update the Stream Deck plugin"
+    end
+    button(deck_label, x2, y + 38*S, w2, C.deck_install)
+  end
 end
 
 local function loop()

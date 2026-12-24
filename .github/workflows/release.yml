@@ -15,7 +15,11 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: '3.12' }
       - run: sudo apt-get update && sudo apt-get install -y libcairo2 fonts-liberation && pip install lupa cairocffi
+      - uses: actions/setup-node@v4
+        with: { node-version: '24' }
       - run: python3 tests/test_picker.py
+      - run: python3 tests/test_streamdeck.py
+      - run: python3 tools/build-streamdeck.py check
       - run: python3 tools/index.py mac
       - if: startsWith(github.ref, 'refs/tags/')
         run: python3 tools/index.py check "$GITHUB_REF_NAME"

@@ -4,7 +4,8 @@ local dir = debug.getinfo(1, "S").source:match("^@(.*[/\\])")
 local C = dofile(dir .. "core.lua")
 local G, r, cfg = C.G, reaper, C.cfg
 if r.set_action_options then r.set_action_options(1) end
-local JOURNAL = C.data .. "/scanning.txt"          -- the plugin being loaded right now
+os.remove(C.data .. "/scanning.txt")                -- up to 1.0.2 a script error left it behind, which looked like a crash
+local JOURNAL = C.data .. "/scan-now.txt"           -- the plugin being loaded right now
 local REST = C.data .. "/scan-rest.txt"            -- what a full recapture still has to do
 
 local list = C.load_list()
@@ -204,6 +205,11 @@ local function draw()
       end
     end
     if btn("Stop", W - 150*S, by, 130*S, bh) then drop_fx(); finish_project(); state = "stopped" end
+  elseif state == "scripterror" then
+    G.text(5, "The scan stopped because of an error", 20*S, 16*S, W - 40*S, 30*S, 4)
+    G.gray(.75)
+    lines({ "Previews captured: " .. ok_n, "", "The details are in the REAPER console. Please report them:", "github.com/crash2032/rea-plugin-picker/issues" }, 56*S)
+    if btn("Close", 20*S, by, 110*S, bh) then return false end
   elseif state == "noperm" then
     G.text(5, "macOS is blocking window capture", 20*S, 16*S, W - 40*S, 30*S, 4)
     G.gray(.75)
@@ -236,19 +242,28 @@ local function loop()
   if not draw() then return end
   gfx.update()
   mouse_was = gfx.mouse_cap & 1 == 1
-  if state == "run" then work() end
+  if state == "run" then
+    local ok, err = xpcall(work, debug.traceback)
+    if not ok then                                 -- a mistake in this script, not a crash of the plugin
+      pcall(drop_fx); pcall(finish_project)
+      os.remove(JOURNAL); os.remove(REST)
+      state = "scripterror"
+      r.ShowConsoleMsg("Plugin Picker scan stopped at " .. (cur and cur.disp or "?") .. "\n" .. tostring(err) .. "\n")
+    end
+  end
   r.defer(loop)
 end
 r.atexit(function()
   if state == "run" then drop_fx(); finish_project() end
   C.save_db()
+  if ok_n > 0 then C.write_view(list, "") end      -- new pictures for Stream Deck
 end)
 G.open(manual and "Plugin Picker: Update preview" or "Plugin Picker: Scan", 520, 420)
 if manual then
   if not queue[1] then gfx.quit() return end
   -- keep to a corner, clear of the plugin window
   local vx, vy, vw, vh = G.viewport()
-  gfx.init("", 520, 420, 0, vx + 10, vy + 40)
+  G.move(vx + 10, vy + 40)
   begin()
 end
 loop()

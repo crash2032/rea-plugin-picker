@@ -116,6 +116,7 @@ class Sim:
     def r_DeleteTrack(s,t): s.tracks[:]=[q for q in s.tracks if q is not t]
     system='macOS-arm64'
     def r_GetOS(s): return s.system
+    def r_ShowConsoleMsg(s,t): s.log.append(('console',t))
     def r_PluginPicker_Capture(s,h,b,q): s.captured=h; s.shoot(b,q); return 'ok 600 400'
     def r_GetPlayState(s): return 0
     # ---- the overlay of the extension: remembers what it was given, hands out queued events
@@ -130,7 +131,8 @@ class Sim:
     def r_MB(s,t,h,k): s.box=t; return 1
     # ---- gfx
     def g_init(s,title,w=0,h=0,dock=0,x=0,y=0):
-        k=s.scale; s.win=(title,w,h,x,y); s.G.w=int(w*k); s.G.h=int(h*k); s.G.ext_retina=float(k)
+        k=s.scale if s.system.startswith(('mac','OSX')) else 1; s.win=(title,w,h,x,y);     # elsewhere a window is counted in pixels
+        s.G.w=int(w*k); s.G.h=int(h*k); s.G.ext_retina=float(s.scale)
         s.surf=cairo.ImageSurface(cairo.FORMAT_RGB24,int(w*k),int(h*k)); s.cr=cairo.Context(s.surf); return 1
     def g_quit(s): s.win=None; s.closed=True
     def g_update(s): pass
