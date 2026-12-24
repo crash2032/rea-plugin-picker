@@ -152,13 +152,20 @@ static bool deck_take(char *text, int size)      // reads and removes the file
   return remove(path) == 0 && n > 0;
 #endif
 }
-static void deck_timer()
+static void deck_timer()                         // about 30 times a second
 {
-  static bool started;
+  static char version[2100];                     // written by the Stream Deck plugin; without it there is nothing to wait for
+  static int tick = -1;
+  static bool wanted;
   char text[1024];
-  const bool got = deck_take(text, sizeof(text));
-  if (got && started) { SetExtState("PluginPicker", "deck_add", text, false); run_script("PluginPicker_Deck.lua"); }
-  started = true;                                // a file from before the start is only removed
+  tick++;
+  if (tick == 0) {
+    snprintf(version, sizeof(version), "%s/Data/PluginPicker/deck-version.txt", GetResourcePath());
+    deck_take(text, sizeof(text));               // a file from before the start is only removed
+  }
+  if (tick % 64 == 0) wanted = file_exists(version);
+  if (!wanted || tick % 2) return;
+  if (deck_take(text, sizeof(text))) { SetExtState("PluginPicker", "deck_add", text, false); run_script("PluginPicker_Deck.lua"); }
 }
 
 #ifdef __APPLE__

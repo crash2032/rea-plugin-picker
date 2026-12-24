@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.1
+
+- Less work in the background: REAPER looks for Stream Deck key presses only when the Stream Deck plugin is installed
+
 ## 1.1.0
 
 - Stream Deck plugin: a key for one plugin, or for a whole category that opens like a folder, with the plugins' pictures. Install it from Settings
