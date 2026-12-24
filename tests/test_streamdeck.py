@@ -71,13 +71,13 @@ assert a.keys['p']['image'].startswith('data:image/png') and a.keys['c']['image'
 # one plugin
 a.press('p','plugin'); reaper(); assert adds(s)[0][1:3]==('VST3: B Comp (M)','Vocal'); a.wait(lambda:a.last('showOk')); assert ('show','VST3: B Comp (M)',3) in s.log
 for t in s.tracks: t['sel']=False
-a.press('p','plugin'); reaper(); a.wait(lambda:a.last('showAlert')); assert not adds(s) and a.title('p')=='Select\na track'; a.wait(lambda:a.title('p')=='B Comp')
+a.press('p','plugin'); reaper(); a.wait(lambda:a.last('showAlert')); assert not adds(s); a.wait(lambda:a.title('p')=='Select\na track'); a.wait(lambda:a.title('p')=='B Comp')
 s.ext['notrack']='1'; n=len(s.tracks); a.press('p','plugin'); reaper(); assert len(s.tracks)==n+1; s.ext['notrack']='0'
 # a plugin without a picture gets one, and the key shows it
 a.appear('q','plugin',3,0,{'uid':'a_comp__m'}); a.wait(lambda:a.title('q')); assert 'svg' in a.keys['q']['image']
 a.press('q','plugin'); reaper(); s.step(200); a.wait(lambda:a.keys['q']['image'].startswith('data:image/png'))
 # REAPER is closed
-a.got.clear(); a.press('p','plugin'); a.wait(lambda:a.last('showAlert')); assert a.title('p')=='Open\nREAPER' and not os.path.exists(data+'/deck-command.txt')
+a.got.clear(); a.press('p','plugin'); a.wait(lambda:a.last('showAlert')); a.wait(lambda:a.title('p')=='Open\nREAPER'); assert not os.path.exists(data+'/deck-command.txt')
 # a category opens on release
 a.got.clear(); a.press('c','category',up=False); time.sleep(.1); assert not a.last('switchToProfile')
 a.send(event='keyUp',action=f'{ID}.category',context='c',device='D',payload={}); a.wait(lambda:a.last('switchToProfile'))
@@ -85,14 +85,14 @@ m=a.last('switchToProfile'); assert m['payload']['profile']=='profiles/neo' and 
 for c in 'pcnq': a.send(event='willDisappear',action='',context=c,device='D',payload={})
 for i in range(8): a.appear(f's{i}','slot',i%4,i//4)
 T=lambda:[a.title(f's{i}') for i in range(8)]
-a.wait(lambda:None not in T()); assert T()==['','A Comp','B Comp','C Comp','D Comp','E Comp','F Comp','1 / 2'],T()
+first=['','A Comp','B Comp','C Comp','D Comp','E Comp','F Comp','1 / 2']; a.wait(lambda:T()==first)
 if len(sys.argv)>1: json.dump([[a.keys[f's{i}']['image'],a.title(f's{i}')] for i in range(8)],open(sys.argv[1],'w'))
-a.press('s7','slot'); a.wait(lambda:T()[1]=='G Comp'); assert T()==['','G Comp','H Comp','','','','','2 / 2'],T()
+a.press('s7','slot'); a.wait(lambda:T()==['','G Comp','H Comp','','','','','2 / 2'])
 a.press('s2','slot'); reaper(); assert adds(s)[0][1]=='VST3: H Comp (M)'
 a.got.clear(); a.press('s3','slot'); time.sleep(.2); assert not os.path.exists(data+'/deck-command.txt')     # an empty key
-a.press('s7','slot'); a.wait(lambda:T()[1]=='A Comp')
+a.press('s7','slot'); a.wait(lambda:T()==first)
 # a change in the picker reaches the open folder: favorites come first
-s.run('PluginPicker.lua'); s.step(2); s.events.append('fav\tf_comp__m'); s.step(3); a.wait(lambda:T()[1]=='F Comp'); s.events.append('close'); s.step(3)
+s.run('PluginPicker.lua'); s.step(2); s.events.append('fav\tf_comp__m'); s.step(3); a.wait(lambda:T()==['','F Comp','A Comp','B Comp','C Comp','D Comp','E Comp','1 / 2']); s.events.append('close'); s.step(3)
 a.got.clear(); a.press('s0','slot'); a.wait(lambda:a.last('switchToProfile')); assert a.last('switchToProfile')['payload']=={}
 # inspector
 a.send(event='sendToPlugin',action=f'{ID}.plugin',context='s1',payload={'event':'list'}); a.wait(lambda:a.last('sendToPropertyInspector'))
