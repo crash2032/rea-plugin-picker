@@ -1153,9 +1153,11 @@ void PPViewDragLabel(const char *t) { NSString *s = str(t); if (g_root.ghostText
 @end
 static PPBench *g_bench;
 // ---------------------------------------------------------------- FX chain windows
+#import <objc/runtime.h>
 enum { kAdd = 1075, kRemove = 1058, kList = 1076 };             // REAPER's own control numbers in an FX chain
 static PPHost g_host;
 static int g_caught;
+static bool g_alt;                                              // tests: as if Option was held
 
 @interface PPChainButton : NSButton
 @property (weak) NSView *remove, *list;
@@ -1173,6 +1175,13 @@ static int g_caught;
 }
 - (void)dealloc { [NSNotificationCenter.defaultCenter removeObserver:self]; }
 @end
+
+// What REAPER's Add button did before it was given to the picker.
+@interface PPAdd : NSObject
+@property (weak) id target; @property SEL action; @property (copy) NSString *tip;
+@end
+@implementation PPAdd @end
+static char kNative;
 
 static BOOL isSwell(id o, const char *kind) { const char *n = object_getClassName(o), *p = strstr(n, "Swell_"); return p && (!kind || !strcmp(p + 6, kind)); }
 
@@ -1196,13 +1205,36 @@ static NSString *chainTitle(NSView *chain)
 @interface PPChains : NSObject @end
 @implementation PPChains
 - (void)click:(PPChainButton *)b { if (g_host.open) g_host.open(chainTitle(b.superview).UTF8String); }
+- (void)add:(NSButton *)b                                       // a click on Add in the "Replace Add" setting
+{
+  if (g_host.mode() == PP_REPLACE && !g_alt && !(NSApp.currentEvent.modifierFlags & NSEventModifierFlagOption)) { g_host.open(chainTitle(b.superview).UTF8String); return; }
+  PPAdd *n = objc_getAssociatedObject(b, &kNative);
+  if (n.target && n.action) [NSApp sendAction:n.action to:n.target from:b];
+}
+- (void)take:(NSButton *)b on:(BOOL)on
+{
+  PPAdd *n = objc_getAssociatedObject(b, &kNative);
+  if (on && b.target != self) {
+    if (!b.target || !b.action) return;                         // not the button we know: leave it alone
+    n = [PPAdd new]; n.target = b.target; n.action = b.action; n.tip = b.toolTip;
+    objc_setAssociatedObject(b, &kNative, n, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    b.target = self; b.action = @selector(add:); b.toolTip = @"Add a plugin with Plugin Picker. Option-click: REAPER's own browser";
+  }
+  else if (!on && n) {
+    if (b.target == self) { b.target = n.target; b.action = n.action; b.toolTip = n.tip; }
+    objc_setAssociatedObject(b, &kNative, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+  }
+}
 - (void)soon { dispatch_async(dispatch_get_main_queue(), ^{ [self scan]; }); }
 - (void)scan
 {
+  const int mode = g_host.mode ? g_host.mode() : PP_AFTER;
   for (NSWindow *w in NSApp.windows) {
     if (!w.isVisible || w == g_win) continue;
     eachChain(w.contentView, 0, ^(NSView *chain, NSButton *add, NSButton *rem) {
-      for (NSView *c in chain.subviews) if ([c isKindOfClass:PPChainButton.class]) { [(PPChainButton *)c place]; return; }
+      [self take:add on:mode == PP_REPLACE];
+      for (NSView *c in chain.subviews.copy) if ([c isKindOfClass:PPChainButton.class]) { if (mode == PP_AFTER) [(PPChainButton *)c place]; else [c removeFromSuperview]; return; }
+      if (mode != PP_AFTER) return;
       PPChainButton *b = [[PPChainButton alloc] initWithFrame:rem.frame];
       b.title = @"Picker"; b.toolTip = @"Add a plugin with Plugin Picker";
       b.buttonType = NSButtonTypeMomentaryPushIn; b.bezelStyle = rem.bezelStyle; b.controlSize = rem.controlSize; b.font = rem.font; b.bordered = rem.bordered;
@@ -1286,11 +1318,14 @@ const char *PPViewDebug(const char *cmd)
     out = o.UTF8String;
   }
   else if ([f[0] isEqual:@"chain"]) {             // chain<TAB>part of the title<TAB>click | focus | id: the button, the keyboard inside the plugin, the window number
-    for (NSWindow *w in NSApp.windows) if (w.isVisible) eachChain(w.contentView, 0, ^(NSView *chain, NSButton *, NSButton *rem) {
+    for (NSWindow *w in NSApp.windows) if (w.isVisible) eachChain(w.contentView, 0, ^(NSView *chain, NSButton *add, NSButton *rem) {
       if (![chainTitle(chain) containsString:f[1]]) return;
       PPChainButton *b = nil; for (NSView *c in chain.subviews) if ([c isKindOfClass:PPChainButton.class]) b = (PPChainButton *)c;
       out = [NSString stringWithFormat:@"'%@' button=%@ hidden=%d caught=%d remove=%@ level=%ld id=%ld", chainTitle(chain), b ? NSStringFromRect(b.frame) : @"none", b.hidden, g_caught, NSStringFromRect(rem.frame), (long)w.level, (long)w.windowNumber].UTF8String;
+      out += [NSString stringWithFormat:@" add=%@/%@", object_getClass(add.target), NSStringFromSelector(add.action)].UTF8String;
       if ([f[2] isEqual:@"click"]) [b performClick:nil];
+      if ([f[2] isEqual:@"add"]) [add performClick:nil];
+      if ([f[2] isEqual:@"altadd"]) { g_alt = true; [add performClick:nil]; g_alt = false; }
       if ([f[2] isEqual:@"pin"]) w.level = NSFloatingWindowLevel + 5;
       if ([f[2] isEqual:@"focus"]) {
         NSMutableArray *q = [NSMutableArray arrayWithObject:chain];

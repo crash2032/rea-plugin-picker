@@ -23,10 +23,12 @@ int PPKeyMods(LPARAM l);                         // FCONTROL, FALT, FSHIFT that 
 #endif
 
 // The "Picker" button in FX chain windows, and the shortcut while a plugin has the keyboard.
+enum { PP_OFF, PP_AFTER, PP_REPLACE };                         // no button, a button after Remove, or the Add button opens the picker
 struct PPHost {
   void (*open)(const char *chain);                             // chain: title of the FX window the button is in
   bool (*isShortcut)(void *event);                             // NSEvent, or long long[3] = message, wParam, lParam; is this key press assigned to "Plugin Picker: Open"?
   void (*title)(void *view, char *text, int size);             // window text of a REAPER view
+  int (*mode)();                                               // PP_OFF, PP_AFTER or PP_REPLACE
 };
 void PPChainInit(const PPHost *host);
 const char *PPChainFocused();                                  // title of the FX window in front, "" when it is another window

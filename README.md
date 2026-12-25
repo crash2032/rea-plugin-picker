@@ -35,6 +35,7 @@ On macOS allow REAPER in System Settings → Privacy & Security → Screen Recor
 - **Right-click**: favorite, change the category, update the preview, hide
 - Pinch, or Ctrl+wheel on Windows and Linux, changes the thumbnail size
 - The **Picker** button next to Add and Remove in an FX window adds to that chain
+- Or let REAPER's own **Add** button open the picker: Settings → Plugin Picker in FX windows → Replace Add. Option+click (Alt or Ctrl on Windows and Linux) still opens REAPER's browser
 
 Categories are the ones REAPER has for your plugins. Instruments share one category, plugins without a category are under Other. Change them in REAPER's FX browser, or in the picker with a right-click.
 
@@ -44,6 +45,8 @@ Extensions → Plugin Picker → Settings → **Install the Stream Deck plugin**
 
 - **Plugin** adds one plugin to the selected track. The key shows the plugin's own picture
 - **Category** opens the plugins of a REAPER category like a folder, with a key to go back. Any plugin can lend it its picture
+
+To choose what is in a folder, set **Contents** of the category key to **My own list**. Tick the plugins you want, from any category, and drag them into order. The same editor opens when you select a key inside the open folder.
 
 The first time you open a category, the Stream Deck app asks to install a profile. Allow it: that profile is the folder. Categories open on Stream Deck, Mini, XL, +, + XL and Neo. On Neo and other small devices, long categories are split into pages, favorites first.
 

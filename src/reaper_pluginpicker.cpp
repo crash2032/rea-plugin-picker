@@ -218,6 +218,15 @@ static void chain_title(void *view, char *text, int size) { if (pGetText) pGetTe
 #else
 static void chain_title(void *view, char *text, int size) { GetWindowText((HWND)view, text, size); }
 #endif
+static int chain_mode()                          // setting "Picker in FX windows"
+{
+  const char *s = GetExtState ? GetExtState("PluginPicker", "fxbutton") : "";
+  const int m = s && *s >= '0' && *s <= '2' && !s[1] ? *s - '0' : PP_AFTER;
+  if (m != PP_REPLACE) return m;
+  char path[4400];                               // scripts removed, extension still loaded: Add stays REAPER's own
+  snprintf(path, sizeof(path), "%s/%s", script_dir(), g_items[0].script);
+  return file_exists(path) ? m : PP_OFF;
+}
 static bool chain_shortcut(void *event)
 {
   if (!CountActionShortcuts || !GetActionShortcutDesc || !SectionFromUniqueID || !kbd_formatKeyName) return false;
@@ -347,7 +356,7 @@ EXPORT int ReaperPluginEntry(HINSTANCE, reaper_plugin_info_t *rec)
     rec->Register("hookcustommenu", (void *)menuHook);
     AddExtensionsMainMenu();
   }
-  static const PPHost host = { chain_open, chain_shortcut, chain_title };
+  static const PPHost host = { chain_open, chain_shortcut, chain_title, chain_mode };
   PPChainInit(&host);
   return 1;
 }

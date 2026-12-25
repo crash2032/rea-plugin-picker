@@ -54,7 +54,7 @@ p=next(i for f,i in s.fx if 'HardStop' in f); shutil.rmtree(p); go(); assert 'Ha
 for ev,f in (('settings','Settings'),('scan','Scan')): go(); s.events.append(ev); over(); assert s.cmds[-1].endswith(f+'.lua')
 go(); send('retake','HardStop','Clipper',60,'x'); over(); assert s.ext['retake'] and s.ext['view']=='Clipper\n60\nx'; del s.ext['retake']
 go(); assert s.view['opt']['filter']=='Clipper' and s.view['opt']['offset']=='60' and 'view' not in s.ext; s.events.append('close'); over()
-s.run('PluginPicker_Settings.lua'); s.step(3); s.shot('/tmp/settings.png'); n=len(s.exec); s.click(150,560); assert s.exec[n:]==['/usr/bin/open https://abyss-prod.com/'] and s.cursor==32649; s.click(200,428); assert s.ext['notrack']=='1',s.ext; s.shot('/tmp/settings.png'); s.click(60,428); assert s.ext['notrack']=='0'; s.run('PluginPicker_Scan.lua'); s.step(9)
+s.run('PluginPicker_Settings.lua'); s.step(3); s.shot('/tmp/settings.png'); n=len(s.exec); s.click(150,624); assert s.exec[n:]==['/usr/bin/open https://abyss-prod.com/'] and s.cursor==32649; s.click(200,428); assert s.ext['notrack']=='1',s.ext; s.shot('/tmp/settings.png'); s.click(60,428); assert s.ext['notrack']=='0'; s.click(280,488); assert s.ext['fxbutton']=='2',s.ext; s.step(2); s.shot('/tmp/settings2.png'); s.click(50,488); assert s.ext['fxbutton']=='0'; s.click(150,488); assert s.ext['fxbutton']=='1'; s.run('PluginPicker_Scan.lua'); s.step(9)
 # REAPER goes down while a plugin loads: that plugin is left out, the recapture goes on with the rest
 s.ext['scan_all']='1'; s.run('PluginPicker_Scan.lua'); s.step(3); s.click(445,388); s.step(400)
 j=open(D+'scan-now.txt').read(); rest=open(D+'scan-rest.txt').read().split(); assert j and rest and j not in rest
@@ -69,7 +69,7 @@ s.open=False; s.ext['preload']='1'; s.run(P); assert s.preloaded and not s.open 
 for system,cut,opens in (('Win64','27','cmd.exe'),('Other','27','xdg-open')):
     install(); s=Sim(vw=2880,vh=1800); wire(s); s.system=system; s.ext.pop('crop',None); go(); assert s.view['opt']['crop']==cut and len(s.view['fx'])>50
     send('add','HardStop',0); s.step(200); over(); assert s.captured=='hwnd' and not any('capture.sh' in c for c in s.exec) and len(os.listdir(D+'thumbs'))==2
-    s.run('PluginPicker_Settings.lua'); s.step(3); s.click(150,560); assert opens in s.exec[-1]; assert (s.G.w,s.G.h)==(1520,1200),(s.G.w,s.G.h); s.shot('/tmp/settings_win.png')
+    s.run('PluginPicker_Settings.lua'); s.step(3); s.click(150,624); assert opens in s.exec[-1]; assert (s.G.w,s.G.h)==(1520,1328),(s.G.w,s.G.h); s.shot('/tmp/settings_win.png')
     # an error in the script while scanning: everything is put away, the plugin is not called crashed
     s.r_PluginPicker_Capture=lambda *a: 1/0; s.projects=['P0']; s.cur=0; s.ext['scan_all']='1'; n=len(s.projects)
     s.run('PluginPicker_Scan.lua'); s.step(3); assert (s.G.w,s.G.h)==(1040,840); s.click(445,388); s.step(400)
@@ -77,7 +77,7 @@ for system,cut,opens in (('Win64','27','cmd.exe'),('Other','27','xdg-open')):
     s.run('PluginPicker_Scan.lua'); s.step(3); assert 'crashed' not in open(D+'plugins.tsv').read()
 # "Retry skipped" takes both kinds
 s.G.x=0; f=open(D+'plugins.tsv','a'); f.write('hardstop__raytown_productions\t\t\t\t\t\t\tcrashed\n'); f.close()
-s.run('PluginPicker_Settings.lua'); s.step(3); s.click(450,561); assert 'crashed' not in open(D+'plugins.tsv').read()
+s.run('PluginPicker_Settings.lua'); s.step(3); s.click(450,625); assert 'crashed' not in open(D+'plugins.tsv').read()
 # a small screen: the window stays inside it
 s=Sim(vw=1366,vh=768); s.system='Win64'; wire(s); s.run('PluginPicker_Settings.lua'); s.step(3); assert s.G.w<=1346 and s.G.h<=708
 # REAPER refuses other types when a script calls a function of an extension

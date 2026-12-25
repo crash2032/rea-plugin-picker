@@ -60,11 +60,18 @@ export class Library {
 		return [...l.filter((p) => p.fav), ...l.filter((p) => !p.fav)];
 	}
 
+	// what a category key holds. show: "all", "fav" or "own", the person's own list in their own order
+	contents(s) {
+		if (s.show === "own") return (s.list ?? []).map((uid) => this.byUid.get(uid)).filter(Boolean);
+		return this.inCategory(s.category, s.show ? s.show === "fav" : s.onlyFav);
+	}
+
 	// the plugin whose picture stands for a category
-	cover(cat, uid, onlyFav) {
-		const chosen = uid && this.byUid.get(uid);
+	cover(s) {
+		const chosen = s.cover && this.byUid.get(s.cover);
 		if (chosen?.has) return chosen;
-		const l = this.inCategory(cat, onlyFav).filter((p) => p.has);
+		const l = this.contents(s).filter((p) => p.has);
+		if (s.show === "own") return l[0] ?? null;
 		return l.find((p) => p.fav) ?? l.reduce((a, p) => (!a || p.uses > a.uses ? p : a), null);
 	}
 

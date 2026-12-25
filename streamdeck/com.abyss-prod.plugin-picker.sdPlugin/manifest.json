@@ -2,7 +2,7 @@
 	"$schema": "https://schemas.elgato.com/streamdeck/plugins/manifest.json",
 	"UUID": "com.abyss-prod.plugin-picker",
 	"Name": "Plugin Picker for REAPER",
-	"Version": "1.0.0.0",
+	"Version": "1.1.0.0",
 	"Author": "Abyss Sound Studio",
 	"Description": "Add plugins to the selected REAPER track from Stream Deck keys. One key per plugin, or a whole category that opens like a folder. Needs the Plugin Picker extension for REAPER.",
 	"URL": "https://github.com/crash2032/rea-plugin-picker",
@@ -32,7 +32,7 @@
 		{
 			"UUID": "com.abyss-prod.plugin-picker.category",
 			"Name": "Category",
-			"Tooltip": "Opens the plugins of a category like a folder",
+			"Tooltip": "Opens plugins like a folder: a whole category or your own list",
 			"Icon": "imgs/action-category",
 			"Controllers": ["Keypad"],
 			"SupportedInMultiActions": false,

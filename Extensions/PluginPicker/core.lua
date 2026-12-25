@@ -20,6 +20,7 @@ C.defaults = {
   names = 0,         -- plugin names under the thumbnails
   crop = C.os == "mac" and 54 or 27,        -- points cut from the top of a captured window (on macOS it includes the title bar)
   notrack = 0,                              -- click with no track selected: 0 does nothing, 1 adds a new track
+  fxbutton = 1,                             -- FX windows: 0 no button, 1 a Picker button after Remove, 2 the Add button opens the picker
   closeadd = 1, openfx = 1, blur = 1, autocap = 1,
   delay = 15,        -- tenths of a second before a preview is taken
 }

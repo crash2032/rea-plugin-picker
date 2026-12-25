@@ -13,7 +13,8 @@ const version = JSON.parse(readFileSync(new URL("../manifest.json", import.meta.
 const lib = new Library();
 const devices = new Map(JSON.parse(args.info || "{}").devices?.map((d) => [d.id, d]) ?? []);
 const keys = new Map();            // context -> { action, device, settings, col, row, multi }
-let folders = {};                  // device -> { cat, fav, back, page }
+let folders = {};                  // device -> { ctx, s, page }: the category key that was opened, its settings, the page shown
+let edited = {};                   // category key -> settings changed from inside its folder; stored in the key when it is on the device again
 let down = null, inspector = null;
 
 const ws = new WebSocket(`ws://127.0.0.1:${args.port}`);
@@ -43,12 +44,16 @@ function show(ctx, image, title) {
 }
 const showPlugin = (ctx, p) => show(ctx, lib.picture(p) ?? NOPICTURE, wrap(p.name, p.vendor));
 
-// what is on key number i of an open folder
-function slot(k) {
-	const f = folders[k.device], size = devices.get(k.device)?.size ?? { columns: 4, rows: 2 }, i = k.row * size.columns + k.col;
+// The folder keys on a device, in reading order. A key that was deleted or replaced in the Stream Deck app leaves no gap.
+const slots = (device) => [...keys.values()].filter((k) => k.action === SLOT && k.device === device).sort((a, b) => a.row - b.row || a.col - b.col);
+
+// what a key of an open folder shows
+function slot(k, all = slots(k.device)) {
+	const f = folders[k.device], i = all.indexOf(k), room = all.length - 1;
 	if (i === 0) return { back: true };
-	if (!f) return {};
-	const room = size.columns * size.rows - 1, list = lib.inCategory(f.cat, f.fav);
+	if (!f || i < 0) return {};
+	const list = lib.contents(f.s);
+	if (room < 2) return { plugin: list[i - 1] };
 	if (list.length <= room) return { plugin: list[i - 1] };
 	const per = room - 1, pages = Math.ceil(list.length / per);
 	f.page %= pages;
@@ -66,7 +71,7 @@ function draw(ctx) {
 		else show(ctx, NOPICTURE, s.name ? wrap(s.name) : "Choose\nplugin");
 	} else if (k.action === CATEGORY) {
 		if (!s.category) show(ctx, NOPICTURE, "Choose\ncategory");
-		else show(ctx, lib.picture(lib.cover(s.category, s.cover, s.onlyFav)) ?? NOPICTURE, wrap(s.category));
+		else show(ctx, lib.picture(lib.cover(s)) ?? NOPICTURE, wrap(s.category));
 	} else if (k.action === SLOT) {
 		const c = slot(k);
 		if (c.back) show(ctx, BACK, "");
@@ -76,7 +81,10 @@ function draw(ctx) {
 	}
 }
 const drawAll = (device) => { for (const [ctx, k] of keys) if (!device || k.device === device) draw(ctx); };
-const saveFolders = () => send("setGlobalSettings", args.pluginUUID, { folders });
+// folder keys come and go one after another: wait for the last one
+const timers = {};
+function drawSoon(device) { clearTimeout(timers[device]); timers[device] = setTimeout(() => drawAll(device), 30); }
+const saveFolders = () => send("setGlobalSettings", args.pluginUUID, { folders, edited });
 const leave = (device) => send("switchToProfile", args.pluginUUID, {}, { device });
 
 async function add(ctx, uid, name) {
@@ -85,7 +93,7 @@ async function add(ctx, uid, name) {
 	const result = await lib.add(uid);
 	if (result === "ok") {
 		send("showOk", ctx);
-		if (inFolder && folders[device]?.back) leave(device);
+		if (inFolder && folders[device]?.s.leave) leave(device);
 		return;
 	}
 	log(`${name ?? uid}: ${result}`);
@@ -98,7 +106,7 @@ function open(ctx, k) {
 	const s = k.settings, type = devices.get(k.device)?.type;
 	if (!s.category) return send("showAlert", ctx);
 	if (!(type in PROFILES)) { log(`No folder layout for device type ${type}`); return send("showAlert", ctx); }
-	folders[k.device] = { cat: s.category, fav: !!s.onlyFav, back: !!s.leave, page: 0 };
+	folders[k.device] = { ctx, s, page: 0 };
 	saveFolders();
 	send("switchToProfile", args.pluginUUID, { profile: "profiles/" + PROFILES[type] }, { device: k.device });
 	drawAll(k.device);
@@ -117,20 +125,46 @@ function release(ctx, k) {
 	else if (k.action === SLOT && slot(k).back) leave(k.device);
 }
 
-const tell = () => inspector && send("sendToPropertyInspector", inspector.ctx, {
-	categories: lib.categories,
-	plugins: lib.plugins.filter((p) => !p.hidden).map((p) => ({ uid: p.uid, name: p.name, vendor: p.vendor, cats: p.cats, fav: p.fav, has: p.has })),
-}, { action: inspector.action });
+// What the inspector needs. For a key inside a folder that is the folder, so that it can be edited in place.
+function tell() {
+	if (!inspector) return;
+	const k = keys.get(inspector.ctx), size = devices.get(k?.device)?.size ?? { columns: 4, rows: 2 }, inFolder = k?.action === SLOT;
+	send("sendToPropertyInspector", inspector.ctx, {
+		categories: lib.categories,
+		plugins: lib.plugins.map((p) => ({ uid: p.uid, name: p.name, vendor: p.vendor, cats: p.cats, fav: p.fav, has: p.has, hidden: p.hidden })),
+		room: (inFolder ? slots(k.device).length : size.columns * size.rows) - 1,
+		...(inFolder && { folder: folders[k.device]?.s ?? {}, here: slot(k).plugin?.uid }),
+	}, { action: inspector.action });
+}
+function editFolder(device, s) {
+	const f = folders[device];
+	if (!f || !s?.category) return;
+	f.s = s; edited[f.ctx] = s;
+	saveFolders(); drawAll(device);
+}
 
 const on = {
 	willAppear(m) {
 		const p = m.payload, c = p.coordinates ?? {};
 		keys.set(m.context, { action: m.action, device: m.device, settings: p.settings ?? {}, col: c.column ?? 0, row: c.row ?? 0, multi: !!p.isInMultiAction });
-		draw(m.context);
+		const s = m.action === CATEGORY && edited[m.context];
+		if (s) { keys.get(m.context).settings = s; send("setSettings", m.context, s); delete edited[m.context]; saveFolders(); }
+		if (m.action === SLOT) drawSoon(m.device); else draw(m.context);
 	},
-	willDisappear(m) { keys.delete(m.context); if (down === m.context) down = null; },
+	willDisappear(m) {
+		const k = keys.get(m.context);
+		keys.delete(m.context);
+		if (down === m.context) down = null;
+		if (k?.action === SLOT) drawSoon(k.device);
+	},
 	didReceiveSettings(m) { const k = keys.get(m.context); if (k) { k.settings = m.payload.settings ?? {}; draw(m.context); } },
-	didReceiveGlobalSettings(m) { if (!Object.keys(folders).length) { folders = m.payload.settings?.folders ?? {}; drawAll(); } },
+	didReceiveGlobalSettings(m) {
+		if (Object.keys(folders).length) return;
+		const g = m.payload.settings ?? {};
+		edited = { ...g.edited, ...edited };
+		for (const [d, f] of Object.entries(g.folders ?? {})) if (f.s) folders[d] = f;
+		drawAll();
+	},
 	keyDown(m) {
 		down = m.context;
 		const k = keys.get(m.context) ?? { action: m.action, device: m.device, settings: m.payload.settings ?? {}, multi: true };
@@ -141,7 +175,10 @@ const on = {
 	deviceDidChange(m) { devices.set(m.device, { id: m.device, ...m.deviceInfo }); drawAll(m.device); },
 	propertyInspectorDidAppear(m) { inspector = { ctx: m.context, action: m.action }; tell(); },
 	propertyInspectorDidDisappear(m) { if (inspector?.ctx === m.context) inspector = null; },
-	sendToPlugin(m) { if (m.payload?.event === "list") { inspector = { ctx: m.context, action: m.action }; tell(); } },
+	sendToPlugin(m) {
+		if (m.payload?.event === "list") { inspector = { ctx: m.context, action: m.action }; tell(); }
+		if (m.payload?.event === "folder") editFolder(m.device ?? keys.get(m.context)?.device, m.payload.settings);
+	},
 };
 
 lib.update();

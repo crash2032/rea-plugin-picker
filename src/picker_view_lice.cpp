@@ -390,8 +390,10 @@ static bool collect()                                           // runs finished
   return !q.empty();
 }
 static bool working() { std::lock_guard<std::mutex> l(g_mx); return !g_jobs.empty() || !g_done.empty(); }
+static void giveBackChains();
 void PPViewQuit()
 {
+  giveBackChains();
   PPViewClose(false);
   { std::lock_guard<std::mutex> l(g_mx); g_quit = true; }
   g_cv.notify_all();
@@ -1210,6 +1212,8 @@ enum { kAdd = 1075, kRemove = 1058, kList = 1076, kPick = 58211 };        // REA
 static PPHost g_host;
 struct ChainButton { HWND chain, wnd; bool hot, down; };
 static std::vector<ChainButton> g_buttons;
+static std::map<HWND, WNDPROC> g_chains;                        // FX chains whose messages pass through chainProc, and their own procedure
+
 static bool isChain(HWND h)
 {
   if (!GetDlgItem(h, kAdd) || !GetDlgItem(h, kRemove)) return false;
@@ -1259,6 +1263,50 @@ static LRESULT WINAPI buttonProc(HWND h, UINT msg, WPARAM w, LPARAM l)
   }
   return DefWindowProc(h, msg, w, l);
 }
+static LRESULT callOld(WNDPROC p, HWND h, UINT msg, WPARAM w, LPARAM l)
+{
+#ifdef _WIN32
+  return IsWindowUnicode(h) ? CallWindowProcW(p, h, msg, w, l) : CallWindowProcA(p, h, msg, w, l);
+#else
+  return p(h, msg, w, l);
+#endif
+}
+static WNDPROC setProc(HWND h, WNDPROC p)
+{
+#ifdef _WIN32
+  return (WNDPROC)(IsWindowUnicode(h) ? SetWindowLongPtrW(h, GWLP_WNDPROC, (LONG_PTR)p) : SetWindowLongPtrA(h, GWLP_WNDPROC, (LONG_PTR)p));
+#else
+  return (WNDPROC)SetWindowLong(h, GWL_WNDPROC, (LONG_PTR)p);
+#endif
+}
+// Setting "Replace Add": a click on the button opens the picker. With Alt or Ctrl held, and for the A key (it sends no button), REAPER's own browser opens.
+static LRESULT WINAPI chainProc(HWND h, UINT msg, WPARAM w, LPARAM l)
+{
+  auto i = g_chains.find(h);
+  if (i == g_chains.end()) return DefWindowProc(h, msg, w, l);
+  const WNDPROC old = i->second;
+  if (msg == WM_COMMAND && LOWORD(w) == kAdd && HIWORD(w) == BN_CLICKED && l && (HWND)l == GetDlgItem(h, kAdd) && g_host.mode() == PP_REPLACE && !((GetAsyncKeyState(VK_MENU) | GetAsyncKeyState(VK_CONTROL)) & 0x8000)) {
+    char t[1024] = ""; GetWindowText(h, t, sizeof(t)); g_host.open(t); return 0; }
+#ifdef _WIN32
+  const UINT last = WM_NCDESTROY;
+#else
+  const UINT last = WM_DESTROY;
+#endif
+  if (msg == last) { g_chains.erase(i); setProc(h, old); }
+  return callOld(old, h, msg, w, l);
+}
+static void giveBackChains()
+{
+  for (auto &c : g_chains) if (IsWindow(c.first)) {
+#ifdef _WIN32
+    const WNDPROC now_ = (WNDPROC)(IsWindowUnicode(c.first) ? GetWindowLongPtrW(c.first, GWLP_WNDPROC) : GetWindowLongPtrA(c.first, GWLP_WNDPROC));
+#else
+    const WNDPROC now_ = (WNDPROC)GetWindowLong(c.first, GWL_WNDPROC);
+#endif
+    if (now_ == chainProc) setProc(c.first, c.second);
+  }
+  g_chains.clear();
+}
 static void placeButton(ChainButton &b)
 {
   HWND rem = GetDlgItem(b.chain, kRemove), list = GetDlgItem(b.chain, kList); if (!rem) return;
@@ -1276,6 +1324,9 @@ void PPChainTick()                                              // called by REA
   for (ChainButton &b : g_buttons) placeButton(b);
   if (t - last < .4) return;
   last = t;
+  static int mode; mode = g_host.mode ? g_host.mode() : PP_AFTER;
+  if (mode != PP_AFTER) { const std::vector<ChainButton> all = g_buttons; for (const ChainButton &b : all) DestroyWindow(b.wnd); }
+  if (mode == PP_OFF) return;
   std::vector<HWND> tops;
 #ifdef _WIN32
   EnumThreadWindows(GetCurrentThreadId(), [](HWND h, LPARAM p) -> BOOL { ((std::vector<HWND> *)p)->push_back(h); return TRUE; }, (LPARAM)&tops);
@@ -1283,6 +1334,10 @@ void PPChainTick()                                              // called by REA
   EnumWindows([](HWND h, LPARAM p) -> BOOL { ((std::vector<HWND> *)p)->push_back(h); return TRUE; }, (LPARAM)&tops);
 #endif
   for (HWND w : tops) if (w != g_wnd) eachChain(w, 0, [](HWND chain) {
+    if (mode == PP_REPLACE) {                                   // stays in place when the setting changes: another extension may have hooked in after us
+      if (!g_chains.count(chain)) { g_chains[chain] = NULL; g_chains[chain] = setProc(chain, chainProc); if (!g_chains[chain]) g_chains.erase(chain); }
+      return;
+    }
     for (ChainButton &b : g_buttons) if (b.chain == chain) return;
 #ifdef _WIN32
     static ATOM cls;

@@ -4,21 +4,38 @@
 <meta charset="utf-8">
 <style>
 	body { margin: 0; padding: 4px 12px 12px; background: #2d2d2d; color: #d8d8d8; font: 12px/1.4 -apple-system, "Segoe UI", sans-serif; }
-	.row { display: grid; grid-template-columns: 88px 1fr; gap: 10px; align-items: center; margin: 8px 0; }
-	.row > label:first-child { text-align: right; color: #b0b0b0; }
+	.row { display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: 10px; align-items: center; margin: 8px 0; }
+	.row > :first-child { text-align: right; color: #b0b0b0; }
 	select, input[type=search] { width: 100%; box-sizing: border-box; height: 28px; padding: 0 8px; border: 1px solid transparent; border-radius: 3px; background: #3d3d3d; color: #eee; font: inherit; }
-	select:focus-visible, input:focus-visible, #list:focus-visible { outline: none; border-color: #f27a33; }
-	#list { height: 190px; overflow-y: auto; background: #262626; border: 1px solid transparent; border-radius: 3px; }
-	#list div { display: flex; justify-content: space-between; gap: 10px; padding: 4px 8px; cursor: pointer; white-space: nowrap; }
-	#list div:hover { background: #3a3a3a; }
-	#list div[aria-selected=true] { background: #b9531a; color: #fff; }
-	#list span:first-child { overflow: hidden; text-overflow: ellipsis; }
-	#list span:last-child { color: #8c8c8c; overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; max-width: 45%; }
-	#list div[aria-selected=true] span:last-child { color: #ffd9c4; }
-	.top { align-items: start; }
-	.top > label:first-child { padding-top: 5px; }
+	select:focus-visible, input:focus-visible, .list:focus-visible { outline: none; border-color: #f27a33; }
+	.list { overflow-y: auto; background: #262626; border: 1px solid transparent; border-radius: 3px; }
+	#list { height: 190px; } #add { height: 150px; } #own { max-height: 230px; }
+	.item { display: flex; align-items: center; gap: 8px; padding: 4px 8px; cursor: pointer; white-space: nowrap; user-select: none; -webkit-user-select: none; }
+	.item:hover { background: #3a3a3a; }
+	.item .name { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; }
+	.item .more { flex: 0 1 auto; max-width: 40%; color: #8c8c8c; overflow: hidden; text-overflow: ellipsis; }
+	.item[aria-selected=true] { background: #b9531a; color: #fff; }
+	.item[aria-selected=true] .more { color: #ffd9c4; }
+	#add .item[aria-selected=true] { background: none; color: #f49a62; }
+	#add .item[aria-selected=true] .more { color: #8c8c8c; }
+	#add .item[aria-selected=true]:hover { background: #3a3a3a; }
+	#add .item::before { content: ""; flex: none; width: 11px; height: 11px; border: 1px solid #777; border-radius: 3px; }
+	#add .item[aria-selected=true]::before { background: #f27a33; border-color: #f27a33; }
+	#own .item { cursor: grab; }
+	#own .item::before { content: ""; flex: none; width: 8px; height: 10px; background: radial-gradient(circle, #8c8c8c 1px, transparent 1.3px) 0 0 / 4px 5px; }
+	#own .item:focus-visible { outline: 1px solid #f27a33; outline-offset: -1px; }
+	#own .item.drag { background: #55402f; cursor: grabbing; }
+	#own .gone .name { color: #8c8c8c; font-style: italic; }
+	#own button { flex: none; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 3px; background: none; color: #aaa; font: 15px/1 sans-serif; cursor: pointer; }
+	#own button:hover, #own button:focus-visible { background: #555; color: #fff; outline: none; }
+	.page { padding: 5px 8px 2px; color: #8c8c8c; font-size: 11px; }
+	.page:not(:first-child) { border-top: 1px solid #444; margin-top: 3px; }
+	.top { align-items: start; } .top > :first-child { padding-top: 5px; }
 	.check { display: flex; align-items: center; gap: 7px; cursor: pointer; }
 	.check input { accent-color: #f27a33; margin: 0; }
+	.btn { height: 26px; padding: 0 10px; border: 0; border-radius: 3px; background: #4a4a4a; color: #eee; font: inherit; cursor: pointer; }
+	.btn:hover, .btn:focus-visible { background: #5a5a5a; outline: none; }
+	.hint { color: #a0a0a0; margin: 5px 0; } .find { margin-bottom: 4px; display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
 	p { margin: 8px 0 0 98px; color: #a0a0a0; }
 	[hidden] { display: none !important; }
 </style>
@@ -27,61 +44,156 @@
 	<div id="category" hidden>
 		<div class="row"><label for="cat">Category</label><select id="cat"></select></div>
 		<div class="row"><label for="cover">Picture</label><select id="cover"></select></div>
-		<div class="row"><span></span><label class="check"><input type="checkbox" id="onlyFav"> Only favorites</label></div>
+		<div class="row"><label for="show">Contents</label><select id="show"><option value="all">Whole category</option><option value="fav">Only favorites</option><option value="own">My own list</option></select></div>
+		<div id="edit" hidden>
+			<div class="row top"><span>In the folder</span><div>
+				<div id="own" class="list" role="list" aria-label="Plugins in the folder. Alt and the arrow keys move a plugin"></div>
+				<div id="empty"><div class="hint">Tick the plugins you want below, then drag them into order.</div><button class="btn" id="fill"></button></div>
+			</div></div>
+			<div class="row top"><label for="find2">Add</label><div>
+				<div class="find"><input type="search" id="find2" placeholder="Search" autocomplete="off" spellcheck="false"><select id="from2" aria-label="Category to add from"></select></div>
+				<div id="add" class="list" role="listbox" aria-multiselectable="true" tabindex="0" aria-label="Plugins to add"></div>
+			</div></div>
+		</div>
 		<div class="row"><span></span><label class="check"><input type="checkbox" id="leave"> Go back after adding a plugin</label></div>
 	</div>
 	<div id="plugin" hidden>
 		<div class="row"><label for="from">Category</label><select id="from"></select></div>
-		<div class="row top"><label for="find">Plugin</label><div><input type="search" id="find" placeholder="Search" autocomplete="off" spellcheck="false" style="margin-bottom:4px"><div id="list" role="listbox" tabindex="0" aria-label="Plugins"></div></div></div>
+		<div class="row top"><label for="find">Plugin</label><div><input type="search" id="find" placeholder="Search" autocomplete="off" spellcheck="false" style="margin-bottom:4px"><div id="list" class="list" role="listbox" tabindex="0" aria-label="Plugins"></div></div></div>
 	</div>
+	<p id="closed" hidden>Open a category on the Stream Deck to edit it here.</p>
 	<p id="note" hidden>No plugins yet. Start REAPER with Plugin Picker installed.</p>
 <script>
-let ws, uuid, action, settings = {}, data = { categories: [], plugins: [] };
+let ws, uuid, action, settings = {}, data = { categories: [], plugins: [], room: 7 }, byUid = new Map(), drag = null;
 const $ = (id) => document.getElementById(id);
-const isPlugin = () => action.endsWith(".plugin");
-const save = (more) => { Object.assign(settings, more); ws.send(JSON.stringify({ event: "setSettings", context: uuid, payload: settings })); };
-const option = (value, text) => { const o = document.createElement("option"); o.value = value; o.textContent = text; return o; };
-const inCat = (c) => data.plugins.filter((p) => c === "All" || c === "Recent" || (c === "Favorites" ? p.fav : p.cats.includes(c)));
+const isPlugin = () => action.endsWith(".plugin"), inFolder = () => action.endsWith(".slot");
+// A key inside a folder has no settings of its own: it edits the folder it is in.
+function save(more) {
+	Object.assign(settings, more);
+	ws.send(JSON.stringify(inFolder() ? { event: "sendToPlugin", action, context: uuid, payload: { event: "folder", settings } } : { event: "setSettings", context: uuid, payload: settings }));
+}
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
+const option = (value, text) => { const o = el("option", "", text); o.value = value; return o; };
+const visible = () => data.plugins.filter((p) => !p.hidden);
+const inCat = (c) => visible().filter((p) => c === "All" || c === "Recent" || (c === "Favorites" ? p.fav : p.cats.includes(c)));
+const shown = () => settings.show || (settings.onlyFav ? "fav" : "all");
+const match = (l, q) => { q = q.toLowerCase().split(/\s+/).filter(Boolean); return l.filter((p) => { const s = (p.name + " " + p.vendor + " " + p.cats.join(" ")).toLowerCase(); return q.every((w) => s.includes(w)); }); };
 
+function row(p, selected) {
+	const d = el("div", "item");
+	d.append(el("span", "name", p.name), el("span", "more", p.vendor));
+	d.title = p.name + (p.vendor ? " · " + p.vendor : "");
+	d.setAttribute("role", "option"); d.setAttribute("aria-selected", selected);
+	return d;
+}
+function fillFrom(id, first) {
+	const v = $(id).value || first;
+	$(id).replaceChildren(...data.categories.filter((c) => c !== "Recent").map((c) => option(c, c)));
+	$(id).value = v;
+	if ($(id).selectedIndex < 0) $(id).value = "All";
+}
+
+// ---- category key, and keys inside an open folder
 function drawCategory() {
 	const cats = [...data.categories];
 	if (settings.category && !cats.includes(settings.category)) cats.push(settings.category);
 	$("cat").replaceChildren(...(settings.category ? [] : [option("", "Choose…")]), ...cats.map((c) => option(c, c)));
 	$("cat").value = settings.category || "";
-	const shown = inCat(settings.category || "All").filter((p) => p.has), other = data.plugins.filter((p) => p.has && !shown.includes(p));
-	const group = (label, l) => { const g = document.createElement("optgroup"); g.label = label; g.append(...l.map((p) => option(p.uid, p.name))); return g; };
-	$("cover").replaceChildren(option("", "Automatic"), ...(shown.length ? [group(settings.category || "All", shown)] : []), ...(other.length ? [group("Other plugins", other)] : []));
+	const own = shown() === "own", first = (own ? (settings.list || []).map((u) => byUid.get(u)).filter(Boolean) : inCat(settings.category || "All")).filter((p) => p.has);
+	const other = visible().filter((p) => p.has && !first.includes(p));
+	const group = (label, l) => { const g = el("optgroup"); g.label = label; g.append(...l.map((p) => option(p.uid, p.name))); return g; };
+	$("cover").replaceChildren(option("", "Automatic"), ...(first.length ? [group(own ? "In the folder" : settings.category || "All", first)] : []), ...(other.length ? [group("Other plugins", other)] : []));
 	$("cover").value = settings.cover || "";
 	if ($("cover").selectedIndex < 0) $("cover").value = "";
-	$("onlyFav").checked = !!settings.onlyFav; $("leave").checked = !!settings.leave;
+	$("show").value = shown(); $("show").disabled = !settings.category;
+	$("leave").checked = !!settings.leave;
+	$("edit").hidden = !own || !settings.category;
+	if (own) { fillFrom("from2", settings.category); drawOwn(); drawAdd(); }
 }
-function drawFrom() {
-	const v = $("from").value || "All";
-	$("from").replaceChildren(...data.categories.filter((c) => c !== "Recent").map((c) => option(c, c)));
-	$("from").value = v;
+function drawOwn() {
+	const l = settings.list || [], room = Math.max(1, data.room), count = l.filter((u) => byUid.has(u)).length, per = count > room && room > 1 ? room - 1 : 0, out = [];
+	let n = 0, page = 0;                       // plugins that are not installed take no key
+	l.forEach((uid) => {
+		const p = byUid.get(uid);
+		if (per && n === page * per) out.push(el("div", "page", "Page " + ++page));
+		if (p) n++;
+		const d = el("div", "item" + (p ? "" : " gone")), x = el("button", "", "×");
+		d.append(el("span", "name", p ? p.name : uid.split("__")[0].replace(/_/g, " ") + " (not installed)"), x);
+		d.dataset.uid = uid; d.tabIndex = 0; d.setAttribute("role", "listitem");
+		if (uid === data.here) d.setAttribute("aria-selected", true);
+		x.title = "Remove from the folder"; x.setAttribute("aria-label", "Remove " + (p ? p.name : uid));
+		x.onclick = () => setList(l.filter((u) => u !== uid));
+		out.push(d);
+	});
+	$("own").replaceChildren(...out);
+	$("own").hidden = !l.length; $("empty").hidden = l.length > 0;
+	const all = inCat(settings.category || "All");
+	$("fill").textContent = "Start with all " + all.length; $("fill").hidden = !all.length;
 }
-function found() {
-	const q = $("find").value.toLowerCase().split(/\s+/).filter(Boolean);
-	return inCat($("from").value || "All").filter((p) => { const s = (p.name + " " + p.vendor + " " + p.cats.join(" ")).toLowerCase(); return q.every((w) => s.includes(w)); });
-}
-function drawList(reveal) {
-	$("list").replaceChildren(...found().map((p) => {
-		const d = document.createElement("div"), a = document.createElement("span"), b = document.createElement("span");
-		a.textContent = p.name; b.textContent = p.vendor; d.append(a, b); d.title = p.name + (p.vendor ? " · " + p.vendor : "");
-		d.setAttribute("role", "option"); d.setAttribute("aria-selected", p.uid === settings.uid);
-		d.onclick = () => { save({ uid: p.uid, name: p.name }); drawList(); };
+function drawAdd() {
+	const have = new Set(settings.list || []);
+	$("add").replaceChildren(...match(inCat($("from2").value || "All"), $("find2").value).map((p) => {
+		const d = row(p, have.has(p.uid));
+		d.onclick = () => { const l = settings.list || []; setList(l.includes(p.uid) ? l.filter((u) => u !== p.uid) : [...l, p.uid]); if (l.length < settings.list.length) $("own").scrollTop = 1e6; };
 		return d;
 	}));
+}
+function setList(list) {
+	const y = $("add").scrollTop, z = $("own").scrollTop;
+	save({ list }); drawCategory();
+	$("add").scrollTop = y; $("own").scrollTop = z;
+}
+// dragging: the row moves through the list, the order is stored when it is let go
+$("own").onpointerdown = (e) => {
+	const d = e.target.closest(".item");
+	if (!d || e.button || e.target.closest("button")) return;
+	drag = { d, y: e.clientY, on: false };
+	$("own").setPointerCapture(e.pointerId);
+};
+function dragTo(y) {
+	const others = [...$("own").querySelectorAll(".item")].filter((x) => x !== drag.d);
+	const next = others.find((x) => { const b = x.getBoundingClientRect(); return y < b.top + b.height / 2; });
+	if (next) { if (next.previousElementSibling !== drag.d) next.before(drag.d); } else if (others.length && others.at(-1).nextElementSibling !== drag.d) others.at(-1).after(drag.d);
+}
+$("own").onpointermove = (e) => {
+	if (!drag) return;
+	if (!drag.on) {
+		if (Math.abs(e.clientY - drag.y) < 4) return;
+		drag.on = true; drag.d.classList.add("drag");
+		// near an edge the list scrolls along
+		drag.timer = setInterval(() => { const b = $("own").getBoundingClientRect(), v = drag.y < b.top + 18 ? -6 : drag.y > b.bottom - 18 ? 6 : 0; if (v) { $("own").scrollTop += v; dragTo(drag.y); } }, 16);
+	}
+	drag.y = e.clientY; dragTo(drag.y);
+};
+function drop(e) {
+	if (!drag) return;
+	const { on, timer } = drag;
+	clearInterval(timer); drag = null;
+	if (!on) return;
+	if (e.type === "pointercancel") drawOwn(); else setList([...$("own").querySelectorAll(".item")].map((x) => x.dataset.uid));
+}
+$("own").onpointerup = $("own").onpointercancel = drop;
+$("own").onkeydown = (e) => {
+	const d = e.target.closest(".item"), step = { ArrowDown: 1, ArrowUp: -1 }[e.key], l = [...(settings.list || [])];
+	if (!d || e.target !== d) return;
+	const i = l.indexOf(d.dataset.uid), focus = (n) => $("own").querySelectorAll(".item")[Math.max(0, Math.min(n, settings.list.length - 1))]?.focus();
+	if (step && !e.altKey) { e.preventDefault(); focus(i + step); }
+	else if (step && l[i + step] !== undefined) { e.preventDefault(); l.splice(i + step, 0, ...l.splice(i, 1)); setList(l); focus(i + step); }
+	else if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); e.stopPropagation(); l.splice(i, 1); setList(l); focus(i); }
+};
+$("cat").onchange = (e) => { save({ category: e.target.value, cover: "" }); $("from2").value = e.target.value; drawCategory(); };
+$("cover").onchange = (e) => save({ cover: e.target.value });
+$("show").onchange = (e) => { save({ show: e.target.value }); drawCategory(); };
+$("leave").onchange = (e) => save({ leave: e.target.checked });
+$("fill").onclick = () => { const l = inCat(settings.category || "All"); setList([...l.filter((p) => p.fav), ...l.filter((p) => !p.fav)].map((p) => p.uid)); };
+$("from2").onchange = $("find2").oninput = drawAdd;
+
+// ---- key for one plugin
+const found = () => match(inCat($("from").value || "All"), $("find").value);
+function drawList(reveal) {
+	$("list").replaceChildren(...found().map((p) => { const d = row(p, p.uid === settings.uid); d.onclick = () => { save({ uid: p.uid, name: p.name }); drawList(); }; return d; }));
 	if (reveal) $("list").querySelector("[aria-selected=true]")?.scrollIntoView({ block: "nearest" });
 }
-function draw() {
-	$("note").hidden = data.plugins.length > 0;
-	if (isPlugin()) { drawFrom(); drawList(true); } else drawCategory();
-}
-$("cat").onchange = (e) => { save({ category: e.target.value, cover: "" }); drawCategory(); };
-$("cover").onchange = (e) => save({ cover: e.target.value });
-$("onlyFav").onchange = (e) => save({ onlyFav: e.target.checked });
-$("leave").onchange = (e) => save({ leave: e.target.checked });
 $("from").onchange = $("find").oninput = () => drawList(true);
 $("list").onkeydown = (e) => {
 	const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
@@ -91,20 +203,35 @@ $("list").onkeydown = (e) => {
 	if (p) { save({ uid: p.uid, name: p.name }); drawList(true); }
 };
 
+function draw(first) {
+	if (drag) return;
+	$("note").hidden = data.plugins.length > 0;
+	if (isPlugin()) { fillFrom("from", "All"); drawList(true); return; }
+	$("closed").hidden = !inFolder() || !!settings.category;
+	$("category").hidden = !$("closed").hidden;
+	drawCategory();
+	if (first) $("own").querySelector("[aria-selected=true]")?.scrollIntoView({ block: "nearest" });
+}
 window.connectElgatoStreamDeckSocket = (port, id, event, info, actionInfo) => {
 	uuid = id;
 	const a = JSON.parse(actionInfo);
 	action = a.action; settings = a.payload.settings || {};
-	$(isPlugin() ? "plugin" : "category").hidden = false;
+	$("plugin").hidden = !isPlugin();
+	$("category").hidden = isPlugin() || inFolder();
 	ws = new WebSocket("ws://127.0.0.1:" + port);
 	ws.onopen = () => {
 		ws.send(JSON.stringify({ event, uuid }));
 		ws.send(JSON.stringify({ event: "sendToPlugin", action, context: uuid, payload: { event: "list" } }));
 	};
+	let first = true;
 	ws.onmessage = (m) => {
 		const e = JSON.parse(m.data);
-		if (e.event === "didReceiveSettings") { settings = e.payload.settings || {}; draw(); }
-		else if (e.event === "sendToPropertyInspector" && e.payload.plugins) { data = e.payload; draw(); }
+		if (e.event === "didReceiveSettings" && !inFolder()) { settings = e.payload.settings || {}; draw(); }
+		else if (e.event === "sendToPropertyInspector" && e.payload.plugins) {
+			data = e.payload; byUid = new Map(data.plugins.map((p) => [p.uid, p]));
+			if (data.folder) settings = data.folder;
+			draw(first); first = false;
+		}
 	};
 };
 </script>

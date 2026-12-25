@@ -94,6 +94,21 @@ a.press('s7','slot'); a.wait(lambda:T()==first)
 # a change in the picker reaches the open folder: favorites come first
 s.run('PluginPicker.lua'); s.step(2); s.events.append('fav\tf_comp__m'); s.step(3); a.wait(lambda:T()==['','F Comp','A Comp','B Comp','C Comp','D Comp','E Comp','1 / 2']); s.events.append('close'); s.step(3)
 a.got.clear(); a.press('s0','slot'); a.wait(lambda:a.last('switchToProfile')); assert a.last('switchToProfile')['payload']=={}
+# an own list, edited from inside the open folder: order, pages, a plugin that is not installed
+def edit(**k): a.send(event='sendToPlugin',action=f'{ID}.slot',context='s1',payload={'event':'folder','settings':dict({'category':'Dynamics'},**k)})
+L=lambda *n:[x.lower()+'_comp__m' for x in n]
+edit(show='own',list=L('H','B','A')+['gone__m','synth_one__m']); a.wait(lambda:T()==['','H Comp','B Comp','A Comp','Synth One','','',''])
+edit(show='own',list=L(*'HGFEDCBA')); a.wait(lambda:T()==['','H Comp','G Comp','F Comp','E Comp','D Comp','C Comp','1 / 2'])
+edit(show='fav'); a.wait(lambda:T()==['','F Comp','','','','','',''])
+edit(show='own',list=L('H','B')); a.wait(lambda:T()[1:4]==['H Comp','B Comp',''])
+# a key deleted from the folder in the Stream Deck app leaves no gap
+a.send(event='willDisappear',action='',context='s1',device='D',payload={}); a.wait(lambda:[a.title(f's{i}') for i in (0,2,3,4)]==['','H Comp','B Comp',''])
+a.appear('s1','slot',1,0); a.wait(lambda:T()[1:4]==['H Comp','B Comp',''])
+# back on the first level the category key keeps what was edited
+a.got.clear(); a.appear('c','category',1,0,{'category':'Dynamics'}); a.wait(lambda:a.last('setSettings')); m=a.last('setSettings'); assert m['context']=='c' and m['payload']['list']==L('H','B') and m['payload']['show']=='own'
+a.got.clear(); a.appear('c2','category',2,0,{'category':'Dynamics','onlyFav':True}); a.press('c2','category'); a.wait(lambda:T()[1:3]==['F Comp','']); assert not a.last('setSettings')      # settings from 1.0
+a.send(event='propertyInspectorDidAppear',action=f'{ID}.slot',context='s1',device='D'); a.wait(lambda:a.last('sendToPropertyInspector')); d=a.last('sendToPropertyInspector')['payload']; assert d['folder']['category']=='Dynamics' and d['here']=='f_comp__m' and d['room']==7
+a.got.clear()
 # inspector
 a.send(event='sendToPlugin',action=f'{ID}.plugin',context='s1',payload={'event':'list'}); a.wait(lambda:a.last('sendToPropertyInspector'))
 d=a.last('sendToPropertyInspector')['payload']; assert d['categories']==['All','Instruments','Dynamics','EQ','Favorites','Recent'] and len(d['plugins'])==10

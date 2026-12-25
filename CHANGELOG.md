@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.0
+
+- Stream Deck: choose the plugins in a category key yourself and drag them into order (Contents: My own list). Works on the category key and inside the open folder
+- Stream Deck: a key deleted from the folder no longer leaves a gap
+- FX windows: new setting. Add a Picker button, let REAPER's Add button open Plugin Picker, or neither
+- To update the Stream Deck plugin press "Update the Stream Deck plugin" in Settings
+
 ## 1.1.1
 
 - Less work in the background: REAPER looks for Stream Deck key presses only when the Stream Deck plugin is installed

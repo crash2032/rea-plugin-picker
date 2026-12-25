@@ -71,17 +71,18 @@ local function credit(x, y)
   if clicked and hot then C.open_url("https://abyss-prod.com/") end
 end
 
-local function choice(label, k, names, x, y, w)
-  G.gray(.85); G.text(1, label, x, y, w, 22*S, 4)
+local function choice(label, k, names, x, y, widths)
+  G.gray(.85); G.text(1, label, x, y, 330*S, 22*S, 4)
   y = y + 24*S
-  local cw = 125*S
+  local cx = x
   for i, n in ipairs(names) do
-    local cx, on = x + (i - 1) * (cw + 4*S), cfg[k] == i - 1
+    local cw, on = widths[i] * S, cfg[k] == i - 1
     local hot = box(cx, y, cw, 25*S)
     if on then gfx.set(.95, .48, .2, 1, 0) else G.gray(hot and .34 or .26) end
     G.rrect(cx, y, cw, 25*S, 4*S)
     G.gray((on or hot) and 1 or .85); G.text(1, n, cx, y, cw, 25*S, 5)
     if clicked and hot then C.set(k, i - 1) end
+    cx = cx + cw + 4*S
   end
   return y + 25*S
 end
@@ -106,8 +107,10 @@ local function draw()
   y = check("Show plugin names under the thumbnails", "names", x, y, w)
   y = check("Capture missing previews when a plugin is added", "autocap", x, y, w)
   y = check("Load previews when REAPER starts", "resident", x, y, w)
-  y = choice("Clicking a plugin when no track is selected", "notrack", { "Do nothing", "Add a new track" }, x, y + 4*S, w)
+  y = choice("Clicking a plugin when no track is selected", "notrack", { "Do nothing", "Add a new track" }, x, y + 4*S, { 125, 125 })
+  y = choice("Plugin Picker in FX windows", "fxbutton", { "Off", "Add Picker Button", "Replace Add" }, x, y + 8*S, { 60, 136, 110 })
   G.gray(.5)
+  if cfg.fxbutton == 2 then G.text(3, (C.os == "mac" and "Option" or C.os == "win" and "Alt" or "Ctrl") .. "+click Add for REAPER's own browser", x, y + 4*S, w, 18*S, 4); y = y + 14*S end
   G.text(3, "Shortcut: Actions → search \"Plugin Picker\" → Add", x, y + 12*S, w, 18*S, 4)
   credit(x, math.max(y + 40*S, H - 84*S))
 
@@ -165,7 +168,7 @@ local function loop()
   if quit then gfx.quit() return end
   r.defer(loop)
 end
-G.open("Plugin Picker: Settings", 760, 600)
+G.open("Plugin Picker: Settings", 760, 664)
 gfx.loadimg(2, dir .. "logo.png")
 reload()
 loop()

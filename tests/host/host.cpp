@@ -33,7 +33,7 @@ static void ShowConsoleMsg(const char *s) { logf("console: %s", s); }
 static const char *GetExtState(const char *, const char *k) { return g_ext[k].c_str(); }
 static void SetExtState(const char *, const char *k, const char *v, bool) { g_ext[k] = v; }
 static const char *EnumerateSubdirectories(const char *, int i) { return i == 0 ? "Abyss Sound Studio" : NULL; }
-static bool file_exists(const char *p) { logf("  looks for %s", p + g_dir.size()); return strstr(p, "Abyss Sound Studio/Extensions/PluginPicker") != 0; }
+static bool file_exists(const char *p) { return strstr(p, "Abyss Sound Studio/Extensions/PluginPicker") != 0; }
 static int CountActionShortcuts(KbdSectionInfo *, int c) { return c == g_cmds[0]; }
 static bool GetActionShortcutDesc(KbdSectionInfo *, int, int, char *d, int n) { snprintf(d, n, "Ctrl+P"); return true; }
 static KbdSectionInfo *SectionFromUniqueID(int) { static KbdSectionInfo s; return &s; }
@@ -57,6 +57,7 @@ static str event() { return ((const char *(*)())g_api["PluginPicker_ViewEvent"])
 static str dbg(const str &c) { return ((const char *(*)(const char *))g_api["PluginPicker_ViewDebug"])(c.c_str()); }
 static bool isOpen() { return !dbg("state").empty(); }
 
+static LRESULT WINAPI fxProc(HWND h, UINT m, WPARAM w, LPARAM l) { if (m == WM_COMMAND && LOWORD(w) == 1075) logf("  REAPER's own Add (from the button: %d)", l != 0); return DefWindowProc(h, m, w, l); }
 static LRESULT WINAPI mainProc(HWND h, UINT m, WPARAM w, LPARAM l)
 {
   if (m == WM_PAINT) {                           // something like an arrange window
@@ -154,6 +155,25 @@ static void scenario()
 #endif
     logf("Ctrl+P inside a plugin: %d", g_runs - before); });
   at(.3, [] { HWND b = GetDlgItem(g_fx, 58211); logf("Picker button: %s", b ? "found" : "missing"); if (b) { SendMessage(b, WM_LBUTTONDOWN, 0, MAKELPARAM(5, 5)); SendMessage(b, WM_LBUTTONUP, 0, MAKELPARAM(5, 5)); } });
+  // the setting "Plugin Picker in FX windows": 1 a button, 2 Add opens the picker, 0 nothing
+  auto add = [](const char *what) { const int before = g_runs; HWND a = GetDlgItem(g_fx, 1075); logf("%s:", what);
+#ifdef _WIN32
+    SendMessage(a, BM_CLICK, 0, 0);
+#else
+    SendMessage(a, WM_LBUTTONDOWN, 0, MAKELPARAM(5, 5)); SendMessage(a, WM_LBUTTONUP, 0, MAKELPARAM(5, 5));
+#endif
+    logf("  picker opened: %d, Picker button: %s", g_runs - before, GetDlgItem(g_fx, 58211) ? "there" : "none"); };
+  at(.3, [add] { add("mode 1, Add"); g_ext["fxbutton"] = "2"; });
+  at(.7, [add] { add("mode 2, Add"); SendMessage(g_fx, WM_COMMAND, 1075, 0); logf("  ^ the A key"); SendMessage(g_fx, WM_COMMAND, 1058, (LPARAM)GetDlgItem(g_fx, 1058)); });
+#ifdef _WIN32
+  at(.2, [add] { SetForegroundWindow(g_fx); keybd_event(VK_MENU, 0, 0, 0); for (int i = 0; i < 5; i++) pump(); add("mode 2, Alt+Add"); keybd_event(VK_MENU, 0, KEYEVENTF_KEYUP, 0); });
+#else
+  at(.2, [add] { system("xdotool keydown ctrl"); for (int i = 0; i < 20; i++) { pump(); usleep(5000); } add("mode 2, Ctrl+Add"); system("xdotool keyup ctrl"); });
+#endif
+  at(.3, [add] { add("mode 2, Add again"); g_ext["fxbutton"] = "0"; });
+  at(.7, [add] { add("mode 0, Add"); g_ext["fxbutton"] = "1"; });
+  at(.7, [add] { add("mode 1, Add"); g_ext["fxbutton"] = "2"; });
+  at(.7, [add] { HWND x = g_fx; add("mode 2, Add"); (void)x; });
   at(.3, [] { HMENU m = CreatePopupMenu(); g_menu("Main extensions", m, 0); logf("menu items: %d", GetMenuItemCount(m)); DestroyMenu(m); });
   at(.3, [] { viewOpen(); });
   at(.5, [] { const int before = g_runs;
@@ -174,7 +194,7 @@ int main(int argc, char **argv)
 #ifdef _WIN32
   SetProcessDPIAware(); INITCOMMONCONTROLSEX ic = { sizeof(ic), ICC_LISTVIEW_CLASSES }; InitCommonControlsEx(&ic);
   WNDCLASSA c = {}; c.lpfnWndProc = mainProc; c.lpszClassName = "HostMain"; c.hCursor = LoadCursor(NULL, IDC_ARROW); RegisterClassA(&c); c.lpfnWndProc = plugProc; c.lpszClassName = "HostPlug"; RegisterClassA(&c);
-  WNDCLASSA d = {}; d.lpfnWndProc = DefWindowProcA; d.lpszClassName = "HostFx"; d.hbrBackground = (HBRUSH)(COLOR_3DFACE + 1); d.hCursor = LoadCursor(NULL, IDC_ARROW); RegisterClassA(&d);
+  WNDCLASSA d = {}; d.lpfnWndProc = fxProc; d.lpszClassName = "HostFx"; d.hbrBackground = (HBRUSH)(COLOR_3DFACE + 1); d.hCursor = LoadCursor(NULL, IDC_ARROW); RegisterClassA(&d);
   g_main = CreateWindowA("HostMain", "REAPER", WS_OVERLAPPEDWINDOW | WS_VISIBLE, 0, 0, 1366, 760, NULL, NULL, NULL, NULL);
   g_fx = CreateWindowA("HostFx", "FX: Track 1 \"Vocal\"", WS_OVERLAPPEDWINDOW | WS_VISIBLE, 200, 150, 640, 400, g_main, NULL, NULL, NULL);
   CreateWindowA("BUTTON", "Add", WS_CHILD | WS_VISIBLE, 3, 330, 46, 23, g_fx, (HMENU)1075, NULL, NULL); CreateWindowA("BUTTON", "Remove", WS_CHILD | WS_VISIBLE, 53, 330, 53, 23, g_fx, (HMENU)1058, NULL, NULL);
@@ -187,7 +207,7 @@ int main(int argc, char **argv)
   #undef min
   #undef max
   g_main = CreateDialogParam(NULL, (const char *)(INT_PTR)0x400001, NULL, (DLGPROC)mainProc, 0); SetWindowText(g_main, "REAPER"); SetWindowPos(g_main, NULL, 0, 0, 1366, 760, SWP_NOZORDER); ShowWindow(g_main, SW_SHOW);
-  g_fx = CreateDialogParam(NULL, (const char *)(INT_PTR)0x400001, g_main, (DLGPROC)DefWindowProc, 0); SetWindowText(g_fx, "FX: Track 1 \"Vocal\""); SetWindowPos(g_fx, NULL, 200, 150, 640, 400, SWP_NOZORDER);
+  g_fx = CreateDialogParam(NULL, (const char *)(INT_PTR)0x400001, g_main, (DLGPROC)fxProc, 0); SetWindowText(g_fx, "FX: Track 1 \"Vocal\""); SetWindowPos(g_fx, NULL, 200, 150, 640, 400, SWP_NOZORDER);
   SWELL_MakeSetCurParms(1, 1, 0, 0, g_fx, false, false); SWELL_MakeButton(0, "Add", 1075, 3, 330, 46, 23, 0); SWELL_MakeButton(0, "Remove", 1058, 53, 330, 53, 23, 0); SWELL_MakeControl("", 1076, "SysListView32", LVS_REPORT, 3, 2, 228, 325, 0); SWELL_MakeSetCurParms(1, 1, 0, 0, NULL, false, false);
   g_plug = CreateDialogParam(NULL, NULL, g_fx, (DLGPROC)plugProc, 0); SetWindowPos(g_plug, NULL, 238, 27, 380, 320, SWP_NOZORDER); ShowWindow(g_plug, SW_SHOW); ShowWindow(g_fx, SW_SHOW);
   void *m = dlopen(argv[1], RTLD_NOW); if (!m) { logf("cannot load the extension: %s", dlerror()); return 2; }
@@ -201,6 +221,6 @@ int main(int argc, char **argv)
     if (secs() - tick > .03) { tick = secs(); for (size_t k = 0; k < g_timers.size(); k++) if (g_timers[k]) g_timers[k](); }
     if (i < g_steps.size() && secs() - t > g_steps[i].wait) { g_steps[i++].f(); t = secs(); }
   }
-  entry(hi, NULL); logf("unloaded"); fclose(g_log);
+  g_ext["fxbutton"] = "2"; entry(hi, NULL); { const int before = g_runs; SendMessage(g_fx, WM_COMMAND, 1075, (LPARAM)GetDlgItem(g_fx, 1075)); logf("after unloading, Add runs the picker: %d", g_runs - before); } DestroyWindow(g_fx); logf("unloaded"); fclose(g_log);
   return 0;
 }
