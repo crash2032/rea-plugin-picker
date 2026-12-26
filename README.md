@@ -1,6 +1,6 @@
 # Plugin Picker for REAPER
 
-Browse your plugins by their looks. The editor dims, every plugin floats above it as a picture, one click adds it to the selected track.
+Browse your plugins by their looks. Every plugin floats above it as a picture, one click adds it to the selected track.
 
 [![Watch the video. Plugin Picker over the REAPER window: plugins as pictures, one enlarged under the cursor, categories below](docs/video.png)](https://youtu.be/87adfp_JW3U)
 
