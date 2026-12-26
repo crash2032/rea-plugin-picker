@@ -24,8 +24,8 @@ On macOS allow REAPER in System Settings → Privacy & Security → Screen Recor
 | System | Version |
 | --- | --- |
 | macOS 11 or newer | Apple Silicon and Intel |
-| Windows 10 or newer | 64-bit |
-| Linux with X11 or XWayland | x86_64, aarch64 |
+| Windows 10 or newer (In Test) | 64-bit |
+| Linux with X11 or XWayland (In Test) | x86_64, aarch64 |
 
 ## Use
 
