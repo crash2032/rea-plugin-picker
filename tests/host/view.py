@@ -9,6 +9,8 @@ for f in sorted(os.listdir(d)):
     if f.endswith('_s.png') or not f.endswith('.png'): continue
     u=f[:-4]; n,_,v=u.partition('__'); w,h=struct.unpack('>II',open(d+'/'+f,'rb').read(24)[16:24]); inst=n in('massive','massive_x','kontakt_8','serum','diva','battery_4','opal') or random.random()<.06
     c='Instruments' if inst else random.choice(FX); P.append((0 if inst else 1+FX.index(c),[u,n.replace('_',' ').title(),v.replace('_',' ').title(),c,int(inst),1,w,h,1,0,0,0,0,pre+u+'_s.png',pre+u+'.png','']))
+if os.environ.get('PP_BENCH'):                              # as on a new computer: most plugins have no picture yet
+    P+=[(random.randrange(20),['bare%d__x'%i,random.choice(['Tape Machine %d','Neutron %d Transient Shaper','Quad Limiter %d','Precision Comp-Limiter %d'])%i,'Maker',random.choice(FX),0,0,0,0,0,0,0,0,0,'none','none','']) for i in range(140)]
 P.append((99,['none__x','Plugin Without Preview','Nobody','Utility',0,0,0,0,0,1,0,0,5,'none','none','']))
 L+=["P\t"+"\t".join(map(str,p)) for _,p in sorted(P,key=lambda x:(x[0],x[1][1]))]
 open(out,'w',encoding='utf-8').write("\n".join(L)+"\n"); print(len(P),'plugins')

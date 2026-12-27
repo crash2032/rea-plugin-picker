@@ -126,6 +126,7 @@ local function work()
       note = "Preview updated. Capture again or press Done."
     elseif s == "ok" then ok_n = ok_n + 1; cur.mem.status = nil; lastimg = cur; drop_fx(); step = "next"
     elseif s == "noperm" then drop_fx(); finish_project(); state = "noperm"
+    elseif s == "blank" and not manual and now - t0 < 10 then timer, step = now + .5, "settle"       -- slow to load: look again
     elseif s then failed("capture failed") end
   end
 end

@@ -122,7 +122,7 @@ local function draw()
   y = slider("Delay before capture", "delay", 5, 60, x2, y, w2, function(v) return ("%.1f s"):format(v / 10) end)
   y = slider("Crop from top (REAPER frame)", "crop", 0, 120, x2, y, w2, function(v) return v .. " px" end)
   local deck = C.os ~= "linux"
-  local ph = H - y - (deck and 164 or 126)*S
+  local ph = H - y - (deck and 202 or 164)*S
   G.gray(.07); gfx.rect(x2, y, w2, ph, 1)
   if sample then
     local iw, ih = gfx.getimgdim(1)
@@ -145,7 +145,14 @@ local function draw()
     for _, e in pairs(C.db) do if e.status == "failed" or e.status == "crashed" then e.status = nil end end
     C.save_db(); quit = true; C.run("PluginPicker_Scan.lua")
   end)
-  button("Open picker", x2 + half + 8*S, y, half, function() quit = true; C.run("PluginPicker.lua") end)
+  button("Clear previews", x2 + half + 8*S, y, half, function()
+    local files, bytes = C.previews()
+    if #files == 0 then r.ShowMessageBox("There are no previews to delete.", "Plugin Picker", 0) return end
+    if r.ShowMessageBox(("Delete all previews? %d files, %.0f MB.\n\nFavorites, categories and hidden plugins stay. Capture new takes the pictures again."):format(#files, bytes / 1048576), "Plugin Picker", 4) ~= 6 then return end
+    C.clear_previews(); reload(); C.write_view(list, "")
+  end)
+  y = y + 38*S
+  button("Open picker", x2, y, w2, function() quit = true; C.run("PluginPicker.lua") end)
   if deck then
     if not deck_t or r.time_precise() > deck_t then
       local has, new = C.deck_versions()

@@ -29,6 +29,10 @@
 #endif
 #undef min
 #undef max
+#if defined(__SSE2__) || defined(_M_X64)
+  #include <emmintrin.h>
+  #define PP_SSE2 1
+#endif
 #include <zlib.h>
 #include "../WDL/lice/lice.h"
 #include "../WDL/lice/lice_text.h"
@@ -132,7 +136,10 @@ static FILE *openFile(const char *p, const char *mode)
 }
 
 // ------------------------------------------------------------------ pictures
-struct Pic { int w = 0, h = 0, pad = 0; std::vector<px_t> d; };      // 0xAARRGGBB, colour not multiplied by alpha
+struct Pic { int w = 0, h = 0, pad = 0; std::vector<px_t> d;         // 0xAARRGGBB, colour not multiplied by alpha
+  std::vector<int> from, to;                                    // for each row: the solid stretch in it, which is only copied
+  void solid() { from.assign(h, 0); to.assign(h, 0); for (int y = 0; y < h; y++) { const px_t *r = &d[(size_t)y * w]; int a = w / 2, b = a; if (r[a] >> 24 == 255) { while (a > 0 && r[a - 1] >> 24 == 255) a--; while (b < w && r[b] >> 24 == 255) b++; } from[y] = a; to[y] = b; } }
+};
 typedef std::shared_ptr<Pic> PicP;
 
 // Area average when shrinking, straight interpolation when enlarging.
@@ -229,65 +236,112 @@ static PicP bake(const PicP &src, int w, int h, double S, double strength, doubl
     const double m = a / A;
     o->d[(size_t)y * W + x] = (px_t)(A * 255 + .5) << 24 | (px_t)(cr * m + .5) << 16 | (px_t)(cg * m + .5) << 8 | (px_t)(cb * m + .5);
   }
+  o->solid();
   return o;
 }
 
 // ------------------------------------------------------------------ drawing on the frame
-struct Frame { px_t *d; int w, h, span; };                      // span may be negative (bottom-up)
+struct Frame { px_t *d; int w, h, span, y0 = 0, y1 = 0; };              // span may be negative (bottom-up); y0, y1: the rows to draw
 static inline px_t mix(px_t dst, px_t src, unsigned a)          // a: 0..256
 {
   const px_t rb = dst & 0xFF00FF, g = dst & 0x00FF00;
   return ((rb + ((((src & 0xFF00FF) - rb) * a) >> 8)) & 0xFF00FF) | ((g + ((((src & 0x00FF00) - g) * a) >> 8)) & 0x00FF00);
 }
+// one row: s over d, everything also multiplied by A (0..256)
+static void blend(px_t *d, const px_t *s, int n, unsigned A)
+{
+  int i = 0;
+#ifdef PP_SSE2
+  const __m128i zero = _mm_setzero_si128(), all = _mm_set1_epi16((short)A), full = _mm_set1_epi16(256), rgb = _mm_set1_epi32(0xFFFFFF);
+  for (; i + 4 <= n; i += 4) {
+    const __m128i c = _mm_loadu_si128((const __m128i *)(s + i)), al = _mm_srli_epi32(c, 24);
+    if (_mm_movemask_epi8(_mm_cmpeq_epi32(al, zero)) == 0xFFFF) continue;
+    const __m128i e = _mm_loadu_si128((const __m128i *)(d + i));
+    __m128i a = _mm_add_epi32(al, _mm_srli_epi32(al, 7));       // 0..256
+    a = _mm_or_si128(a, _mm_slli_epi32(a, 16));
+    if (A < 256) a = _mm_srli_epi16(_mm_mullo_epi16(a, all), 8);
+    const __m128i a0 = _mm_unpacklo_epi32(a, a), a1 = _mm_unpackhi_epi32(a, a);
+    const __m128i lo = _mm_add_epi16(_mm_mullo_epi16(_mm_unpacklo_epi8(c, zero), a0), _mm_mullo_epi16(_mm_unpacklo_epi8(e, zero), _mm_sub_epi16(full, a0)));
+    const __m128i hi = _mm_add_epi16(_mm_mullo_epi16(_mm_unpackhi_epi8(c, zero), a1), _mm_mullo_epi16(_mm_unpackhi_epi8(e, zero), _mm_sub_epi16(full, a1)));
+    _mm_storeu_si128((__m128i *)(d + i), _mm_and_si128(_mm_packus_epi16(_mm_srli_epi16(lo, 8), _mm_srli_epi16(hi, 8)), rgb));
+  }
+#endif
+  for (; i < n; i++) { unsigned a = s[i] >> 24; if (!a) continue; a = ((a + (a >> 7)) * A) >> 8; d[i] = mix(d[i], s[i], a); }
+}
+// d = a + (b - a) * k / 256
+static void lerpRow(px_t *d, const px_t *a, const px_t *b, int n, unsigned k)
+{
+  int i = 0;
+#ifdef PP_SSE2
+  const __m128i zero = _mm_setzero_si128(), kb = _mm_set1_epi16((short)k), ka = _mm_set1_epi16((short)(256 - k));
+  for (; i + 4 <= n; i += 4) {
+    const __m128i p = _mm_loadu_si128((const __m128i *)(a + i)), q = _mm_loadu_si128((const __m128i *)(b + i));
+    const __m128i lo = _mm_add_epi16(_mm_mullo_epi16(_mm_unpacklo_epi8(p, zero), ka), _mm_mullo_epi16(_mm_unpacklo_epi8(q, zero), kb));
+    const __m128i hi = _mm_add_epi16(_mm_mullo_epi16(_mm_unpackhi_epi8(p, zero), ka), _mm_mullo_epi16(_mm_unpackhi_epi8(q, zero), kb));
+    _mm_storeu_si128((__m128i *)(d + i), _mm_packus_epi16(_mm_srli_epi16(lo, 8), _mm_srli_epi16(hi, 8)));
+  }
+#endif
+  for (; i < n; i++) { const px_t p = a[i], q = b[i]; d[i] = (mix(p, q, k) & 0xFFFFFF) | (((p >> 24) * (256 - k) + (q >> 24) * k) >> 8) << 24; }
+}
 static void put(const Frame &f, const Pic &p, int x, int y, double alpha)
 {
   const unsigned A = (unsigned)(std::max(0., std::min(1., alpha)) * 256 + .5);
-  const int x0 = std::max(0, -x), x1 = std::min(p.w, f.w - x), y0 = std::max(0, -y), y1 = std::min(p.h, f.h - y);
+  const int x0 = std::max(0, -x), x1 = std::min(p.w, f.w - x), y0 = std::max(0, f.y0 - y), y1 = std::min(p.h, f.y1 - y);
   if (!A || x0 >= x1) return;
+  const bool copy = A == 256 && !p.from.empty();
   for (int j = y0; j < y1; j++) {
     const px_t *s = &p.d[(size_t)j * p.w]; px_t *d = f.d + (ptrdiff_t)(y + j) * f.span + x;
-    for (int i = x0; i < x1; i++) {
-      const px_t c = s[i]; unsigned a = c >> 24;
-      if (!a) continue;
-      if (a == 255 && A == 256) { d[i] = c & 0xFFFFFF; continue; }
-      a = ((a + (a >> 7)) * A) >> 8;
-      d[i] = mix(d[i], c, a);
-    }
+    const int a = copy ? std::min(x1, std::max(x0, p.from[j])) : x1, b = copy ? std::max(a, std::min(x1, p.to[j])) : x1;
+    blend(d + x0, s + x0, a - x0, A);
+    if (b > a) memcpy(d + a, s + a, (size_t)(b - a) * 4);
+    if (x1 > b) blend(d + b, s + b, x1 - b, A);
   }
 }
 static void putScaled(const Frame &f, const Pic &p, double x, double y, double w, double h, double alpha)
 {
   const double A = std::max(0., std::min(1., alpha));
-  const int x0 = std::max(0, (int)floor(x)), x1 = std::min(f.w, (int)ceil(x + w)), y0 = std::max(0, (int)floor(y)), y1 = std::min(f.h, (int)ceil(y + h));
-  if (A <= 0 || w < 1 || h < 1) return;
-  const int ux = (int)(p.w * 65536. / w), uy = (int)(p.h * 65536. / h);
+  const int x0 = std::max(0, (int)floor(x)), x1 = std::min(f.w, (int)ceil(x + w)), y0 = std::max(f.y0, (int)floor(y)), y1 = std::min(f.y1, (int)ceil(y + h));
+  if (A <= 0 || w < 1 || h < 1 || x0 >= x1 || y0 >= y1) return;
+  const int ux = (int)(p.w * 65536. / w), uy = (int)(p.h * 65536. / h), n = x1 - x0;
   const unsigned A8 = (unsigned)(A * 256 + .5);
+  static thread_local std::vector<px_t> row, line; static thread_local std::vector<int> at;
+  row.resize(p.w + 1); line.resize(n); at.resize(n);
+  int u = (int)((x0 + .5 - x) * ux) - 32768;
+  for (int i = 0; i < n; i++, u += ux) at[i] = std::max(0, std::min((p.w - 1) << 16, u));
+  const int c0 = at[0] >> 16, c1 = std::min(p.w, (at[n - 1] >> 16) + 2);       // the columns that are needed
   for (int j = y0; j < y1; j++) {
     int v = (int)((j + .5 - y) * uy) - 32768; v = std::max(0, std::min((p.h - 1) << 16, v));
     const int vy = v >> 16; const unsigned fy = v >> 8 & 255;
-    const px_t *a = &p.d[(size_t)vy * p.w], *b = &p.d[(size_t)std::min(p.h - 1, vy + 1) * p.w]; px_t *d = f.d + (ptrdiff_t)j * f.span;
-    int u = (int)((x0 + .5 - x) * ux) - 32768;
-    for (int i = x0; i < x1; i++, u += ux) {
-      const int c = std::max(0, std::min((p.w - 1) << 16, u)), k = c >> 16, k1 = std::min(p.w - 1, k + 1); const unsigned fx = c >> 8 & 255;
-      const px_t p0 = a[k], p1 = a[k1], p2 = b[k], p3 = b[k1];
-      const unsigned w0 = (256 - fx) * (256 - fy) >> 8, w1 = fx * (256 - fy) >> 8, w2 = (256 - fx) * fy >> 8, w3 = 256 - w0 - w1 - w2;
-      const px_t rb = ((p0 & 0xFF00FF) * w0 + (p1 & 0xFF00FF) * w1 + (p2 & 0xFF00FF) * w2 + (p3 & 0xFF00FF) * w3) >> 8 & 0xFF00FF;
-      const px_t g = ((p0 >> 8 & 255) * w0 + (p1 >> 8 & 255) * w1 + (p2 >> 8 & 255) * w2 + (p3 >> 8 & 255) * w3) & 0xFF00;
-      unsigned al = ((p0 >> 24) * w0 + (p1 >> 24) * w1 + (p2 >> 24) * w2 + (p3 >> 24) * w3) >> 8;
-      if (!al) continue;
-      al = ((al + (al >> 7)) * A8) >> 8;
-      d[i] = mix(d[i], rb | g, al);
+    lerpRow(&row[c0], &p.d[(size_t)vy * p.w + c0], &p.d[(size_t)std::min(p.h - 1, vy + 1) * p.w + c0], c1 - c0, fy);        // down first, then across
+    row[c1] = row[c1 - 1];
+    for (int i = 0; i < n; i++) {
+      const int c = at[i], k = c >> 16; const int fx = c >> 8 & 255;
+#ifdef PP_SSE2
+      const __m128i two = _mm_unpacklo_epi8(_mm_loadl_epi64((const __m128i *)&row[k]), _mm_setzero_si128());
+      const __m128i m = _mm_mullo_epi16(two, _mm_set_epi16(fx, fx, fx, fx, 256 - fx, 256 - fx, 256 - fx, 256 - fx));
+      const __m128i t = _mm_srli_epi16(_mm_add_epi16(m, _mm_srli_si128(m, 8)), 8);
+      line[i] = (px_t)_mm_cvtsi128_si32(_mm_packus_epi16(t, t));
+#else
+      const px_t a = row[k], b = row[k + 1]; const unsigned wa = 256 - fx;
+      line[i] = ((((a & 0xFF00FF) * wa + (b & 0xFF00FF) * fx) >> 8) & 0xFF00FF) | (((a >> 8 & 0xFF00FF) * wa + (b >> 8 & 0xFF00FF) * fx) & 0xFF00FF00);
+#endif
     }
+    blend(f.d + (ptrdiff_t)j * f.span + x0, line.data(), n, A8);
   }
 }
 // line > 0: a frame of that width drawn inwards, otherwise filled
 static void roundRect(const Frame &f, double x, double y, double w, double h, double r, double line, px_t col, double alpha)
 {
   if (alpha <= 0 || w < 2 || h < 2) return;
-  const int x0 = std::max(0, (int)floor(x)), x1 = std::min(f.w, (int)ceil(x + w)), y0 = std::max(0, (int)floor(y)), y1 = std::min(f.h, (int)ceil(y + h));
+  const int x0 = std::max(0, (int)floor(x)), x1 = std::min(f.w, (int)ceil(x + w)), y0 = std::max(f.y0, (int)floor(y)), y1 = std::min(f.y1, (int)ceil(y + h));
   const double m = std::max(r, line) + 2;
   for (int j = y0; j < y1; j++) {
     px_t *d = f.d + (ptrdiff_t)j * f.span; const double v = j + .5 - y; const bool midY = v > m && v < h - m;
+    if (line <= 0 && midY) {                                    // a plain row: only the ends need care
+      const int a = std::min(x1, std::max(x0, (int)ceil(x + .5))), b = std::max(a, std::min(x1, (int)floor(x + w - .5))); const unsigned k = (unsigned)(alpha * 256 + .5);
+      for (int i = x0; i < x1; i++) { if (i == a) { if (k >= 256) std::fill(d + a, d + b, col & 0xFFFFFF); else for (; i < b; i++) d[i] = mix(d[i], col, k); i = b; if (i >= x1) break; } const double c = cover(i + .5 - x, v, w, h, r); if (c > 0) d[i] = mix(d[i], col, (unsigned)(c * alpha * 256 + .5)); }
+      continue;
+    }
     for (int i = x0; i < x1; i++) {
       const double u = i + .5 - x;
       if (line > 0 && midY && u > m && u < w - m) { i = (int)(x + w - m); continue; }
@@ -318,7 +372,7 @@ struct Item {
   double fx = 0, fy = 0, fw = 0, fh = 0;                        // place in the layout
   Spring x, y, s, a, ring;                                      // centre, scale, opacity, highlight
   bool shown = false; int z = 0; double stiff = 13.8;
-  PicP src, tile, hero; int tw = 0, th = 0; bool asked = false, baking = false;
+  PicP src, tile, hero, under; int tw = 0, th = 0; double underW = 0; bool asked = false, baking = false;
   double aspect(double crop) const { if (!has || w <= 0 || h <= 0) return 1.45; double k = h - crop; if (k < h * .5) k = h; return std::max(.4, std::min(4.5, w / k)); }
   double cut(double crop) const { return h > 0 && crop < h * .5 ? crop / h : 0; }
 };
@@ -390,16 +444,36 @@ static bool collect()                                           // runs finished
   return !q.empty();
 }
 static bool working() { std::lock_guard<std::mutex> l(g_mx); return !g_jobs.empty() || !g_done.empty(); }
-static void giveBackChains();
+static void giveBackChains(); static void stopCrew();
 void PPViewQuit()
 {
   giveBackChains();
   PPViewClose(false);
+  stopCrew();
   { std::lock_guard<std::mutex> l(g_mx); g_quit = true; }
   g_cv.notify_all();
   for (auto &t : g_threads) t.join();
   g_threads.clear();
 }
+// A few helpers that draw parts of one frame together with the main thread. They sleep in between.
+struct Crew {
+  std::mutex m; std::condition_variable go, fin; std::vector<std::thread> t; const std::function<void(int)> *f = nullptr;
+  std::atomic<int> next{0}; int parts = 0, turn = 0, busy = 0; bool quit = false;
+  void share() { for (int i; (i = next++) < parts; ) (*f)(i); }
+  void run(int n, const std::function<void(int)> &g)
+  {
+    if (t.empty() && !quit) {                                   // at most four threads in all: audio needs the others
+      const int k = std::min(3, (int)std::thread::hardware_concurrency() - 1);
+      for (int i = 0; i < k; i++) t.emplace_back([this] { int seen = 0; std::unique_lock<std::mutex> l(m); for (;;) { go.wait(l, [&] { return quit || turn != seen; }); if (quit) return; seen = turn; l.unlock(); share(); l.lock(); if (!--busy) fin.notify_one(); } });
+    }
+    { std::lock_guard<std::mutex> l(m); f = &g; parts = n; next = 0; busy = (int)t.size(); turn++; }
+    go.notify_all(); share();
+    std::unique_lock<std::mutex> l(m); fin.wait(l, [&] { return !busy; });
+  }
+  void stop() { { std::lock_guard<std::mutex> l(m); quit = true; } go.notify_all(); for (auto &x : t) x.join(); t.clear(); }
+};
+static Crew g_crew;
+static void stopCrew() { g_crew.stop(); }
 static std::map<str, PicP> g_images;                            // decoded thumbnails, kept between openings
 static str keyOf(const Item &p, double crop) { char b[64]; snprintf(b, sizeof(b), "#%d#%.0f", p.ver, crop); return p.uid + b; }
 
@@ -459,7 +533,7 @@ struct View {
   str target, said, tagName, tagInfo, label, scanText; double sayUntil = 0, plateX = 0, plateW = 0;
   struct Label { str key, name; Spring x, y, size, a, lit; double w; bool alive; }; std::vector<Label> labels;
   std::unique_ptr<LICE_SysBitmap> fb; LICE_MemBitmap clear, dark;
-  int frames = 0; double benchT = 0, benchFrom = 0, worst = 0, benchTo = 0; str benchText;
+  int frames = 0; double benchT = 0, benchFrom = 0, worst = 0, benchTo = 0, drawT = 0, showT = 0; int draws = 0; bool benchZoom = false; str benchText;
   double crop() const { return data.num("crop"); }
   bool names() const { return data.num("names") != 0; }
   double maxX() const { return std::max(0., doc - W); }
@@ -542,6 +616,7 @@ static double arrange()
 }
 
 // ---- pictures of the plugins: decode once, then bake for the size in use
+static void writeName(Pic &t, const str &name);
 static void askTile(const ItemP &p, bool urgent)
 {
   View &v = *g_v; const int w = (int)p->fw, h = (int)p->fh;
@@ -555,6 +630,7 @@ static void askTile(const ItemP &p, bool urgent)
     PicP t = bake(in, w, h, s, .55, 7 * s);
     done([=] {
       if (in) g_images[key] = in; else if (want) me->has = false;
+      if (!me->has && g_v) writeName(*t, me->name);
       me->src = in; me->tile = t; me->tw = w; me->th = h; me->baking = false;
       if (g_v) g_v->dirty = true;
     });
@@ -708,7 +784,7 @@ static void wheel(int delta, bool sideways)
 #endif
   const bool fine = delta % 120 != 0;                           // touchpads and free wheels report small steps
   if (v.sel && v.hover == v.sel) { endHover(); v.sel = nullptr; }
-  glide(v.scroll.to - delta * (fine ? .9 : .75) * S, fine ? 45 : 13);
+  glide(v.scroll.to - delta * (fine ? .9 : .75) * S, fine ? 45 : 18);
 }
 static void step(int dx, int dy)
 {
@@ -728,90 +804,137 @@ static void step(int dx, int dy)
 }
 
 // ------------------------------------------------------------------ drawing
-static void drawText(const str &s, double x, double y, double size, bool bold, double lum, double alpha, bool shadow, int align = 0)     // y: centre; align 0 left, 1 centre, 2 right
+// White text as a picture, with its shadow. Laying out letters is slow, drawing the picture again is not.
+static PicP textPic(const str &s, double size, bool bold, bool shadow)
+{
+  static std::map<str, PicP> cache; static double scale;
+  if (scale != S || cache.size() > 1500) { cache.clear(); scale = S; }
+  char k[32]; snprintf(k, sizeof(k), "%d|", (int)(size + .5) * 4 + bold * 2 + shadow);
+  PicP &o = cache[k + s]; if (o) return o;
+  Font &f = font(size, bold); const int o1 = shadow ? std::max(1, (int)(S + .5)) : 0, w = widthOf(s, size, bold) + 4, h = f.f.GetLineHeight() + 4;
+  static LICE_MemBitmap b; b.resize(w, h); LICE_Clear(&b, 0);
+  f.f.SetTextColor(LICE_RGBA(255, 255, 255, 255)); f.f.SetCombineMode(LICE_BLIT_MODE_COPY, 1);
+  RECT r = { 0, 0, w, h }; f.f.DrawText(&b, s.c_str(), -1, &r, DT_SINGLELINE | DT_NOPREFIX | DT_LEFT | DT_TOP | DT_NOCLIP);
+  o = std::make_shared<Pic>(); o->w = w; o->h = h + 2 * o1; o->d.resize((size_t)w * o->h);
+  const px_t *d = (const px_t *)b.getBits(); const int span = b.getRowSpan();
+  auto ink = [&](int x, int y) { return y < 0 || y >= h ? 0. : (d[(size_t)y * span + x] >> 8 & 255) / 255.; };
+  for (int y = 0; y < o->h; y++) for (int x = 0; x < w; x++) {
+    const double a = ink(x, y), sh = shadow ? 1 - (1 - .45 * ink(x, y - o1)) * (1 - .45 * ink(x, y - 2 * o1)) : 0, A = a + sh * (1 - a);
+    const px_t c = A > 0 ? (px_t)(a / A * 255 + .5) : 0; o->d[(size_t)y * w + x] = (px_t)(A * 255 + .5) << 24 | c << 16 | c << 8 | c;
+  }
+  return o;
+}
+// A frame is first written down as steps, then drawn in horizontal bands by several threads.
+struct Op { enum { EDITOR, FILL, PUT, SCALED, RECTANGLE } kind; PicP p; double x, y, w, h, r, line, alpha; px_t col; };
+static std::vector<Op> g_ops;
+static void opPut(const PicP &p, int x, int y, double alpha) { if (alpha > .003 && y < g_v->H && y + p->h > 0 && x < g_v->W && x + p->w > 0) g_ops.push_back({ Op::PUT, p, (double)x, (double)y, 0, 0, 0, 0, alpha, 0 }); }
+static void opRect(double x, double y, double w, double h, double r, double line, px_t col, double alpha) { if (alpha > 0) g_ops.push_back({ Op::RECTANGLE, nullptr, x, y, w, h, r, line, alpha, col }); }
+static void drawText(const str &s, double x, double y, double size, bool bold, double alpha, bool shadow, int align = 0)     // y: centre; align 0 left, 1 centre, 2 right
 {
   if (s.empty() || alpha <= .01) return;
-  View &v = *g_v; Font &f = font(size, bold); const int w = widthOf(s, size, bold), h = f.f.GetLineHeight();
+  const int w = widthOf(s, size, bold), h = font(size, bold).f.GetLineHeight();
   const int l = (int)floor((align == 1 ? x - w / 2. : align == 2 ? x - w : x) + .5), t = (int)floor(y - h / 2. + .5);
-  if (l > v.W || l + w < 0) return;
-  if (shadow) {
-    f.f.SetTextColor(LICE_RGBA(0, 0, 0, 255));
-    const int o = std::max(1, (int)(S + .5));
-    f.f.SetCombineMode(LICE_BLIT_MODE_COPY, (float)(alpha * .45));
-    for (int k = 0; k < 2; k++) { RECT r = { l, t + o * (k + 1), l + w + 4, t + h + o * 2 + 4 }; f.f.DrawText(v.fb.get(), s.c_str(), -1, &r, DT_SINGLELINE | DT_NOPREFIX | DT_LEFT | DT_TOP | DT_NOCLIP); }
-  }
-  const int c = (int)(lum * 255 + .5); f.f.SetTextColor(LICE_RGBA(c, c, c, 255)); f.f.SetCombineMode(LICE_BLIT_MODE_COPY, (float)alpha);
-  RECT r = { l, t, l + w + 4, t + h + 4 };
-  f.f.DrawText(v.fb.get(), s.c_str(), -1, &r, DT_SINGLELINE | DT_NOPREFIX | DT_LEFT | DT_TOP | DT_NOCLIP);
+  if (l > g_v->W || l + w < 0) return;
+  opPut(textPic(s, size, bold, shadow), l, t, alpha);
 }
-static Frame frame(LICE_IBitmap *b) { Frame f; f.w = b->getWidth(); f.h = b->getHeight(); f.d = (px_t *)b->getBits(); f.span = b->getRowSpan(); if (b->isFlipped()) { f.d += (ptrdiff_t)(f.h - 1) * f.span; f.span = -f.span; } return f; }
-static void drawItem(const Frame &f, Item &p, double reveal, double zoom)
+// The name on the card of a plugin without a picture becomes part of the card.
+static void writeName(Pic &t, const str &name)
+{
+  const double fs = 13 * S, room = t.w - 2 * t.pad - 16 * S; str a, b;
+  if (room < 10) return;
+  if (widthOf(name, fs, true) <= room) a = name;
+  else for (const str &q : split(name, ' ')) if (b.empty() && (a.empty() || widthOf(a + " " + q, fs, true) <= room)) a += (a.empty() ? "" : " ") + q; else b += (b.empty() ? "" : " ") + q;
+  auto line = [&](const str &full, double dy) {
+    const str q = fitText(full, fs, true, room); if (q.empty()) return;
+    const PicP p = textPic(q, fs, true, false); const int x0 = (int)floor((t.w - widthOf(q, fs, true)) / 2. + .5), y0 = (int)floor(t.h / 2. + dy - (p->h - 4) / 2. + .5);
+    for (int y = 0; y < p->h; y++) for (int x = 0; x < p->w; x++) if (x0 + x >= 0 && x0 + x < t.w && y0 + y >= 0 && y0 + y < t.h) {
+      px_t &d = t.d[(size_t)(y0 + y) * t.w + x0 + x]; const unsigned k = p->d[(size_t)y * p->w + x] >> 24; d = (d & 0xFF000000) | mix(d, 0xFFFFFF, (unsigned)(k * 256 / 255 * .88)); }
+  };
+  line(a, b.empty() ? 0 : -9 * S); if (!b.empty()) line(b, 9 * S);
+}
+static PicP lensPic()
+{
+  static PicP o; static double scale; if (o && scale == S) return o;
+  scale = S; o = std::make_shared<Pic>(); const double r = 7 * S, c = r + 2; o->w = o->h = (int)ceil(c + r * 1.65 + 2 * S + 2); o->d.resize((size_t)o->w * o->h);
+  for (int y = 0; y < o->h; y++) for (int x = 0; x < o->w; x++) {
+    const double u = x + .5 - c, v = y + .5 - c, m = std::max(r * .72, std::min(r * 1.65, (u + v) / 2)), ring = r - S;
+    const double a = std::max(std::min(1., std::max(0., .5 + S - fabs(hypot(u, v) - ring))), std::min(1., std::max(0., .5 + S - hypot(u - m, v - m))));
+    o->d[(size_t)y * o->w + x] = (px_t)(a * 255 + .5) << 24 | 0xFFFFFF;
+  }
+  return o;
+}
+static Frame frame(LICE_IBitmap *b) { Frame f; f.w = b->getWidth(); f.h = f.y1 = b->getHeight(); f.d = (px_t *)b->getBits(); f.span = b->getRowSpan(); if (b->isFlipped()) { f.d += (ptrdiff_t)(f.h - 1) * f.span; f.span = -f.span; } return f; }
+static void drawItem(Item &p, double reveal, double zoom)
 {
   View &v = *g_v; const double al = p.a.v * reveal; if (al <= .004) return;
   const double w = p.fw * p.s.v * zoom, h = p.fh * p.s.v * zoom, cx = (p.x.v - v.scroll.v - v.W / 2.) * zoom + v.W / 2., cy = (p.y.v - v.H / 2.) * zoom + v.H / 2.;
   if (cx + w < -20 * S || cx - w > v.W + 20 * S) return;
-  const Pic *t = p.hero ? p.hero.get() : p.tile.get();
+  const PicP &t = p.hero ? p.hero : p.tile;
   if (t) {
     const int iw = t->w - 2 * t->pad, ih = t->h - 2 * t->pad; const double kx = w / iw, ky = h / ih;
-    const double l = cx - w / 2 - t->pad * kx, u = cy - h / 2 - t->pad * ky;
-    if (fabs(w - iw) < .6 && fabs(h - ih) < .6) put(f, *t, (int)floor(cx - iw / 2. + .5) - t->pad, (int)floor(cy - ih / 2. + .5) - t->pad, al);
-    else putScaled(f, *t, l, u, t->w * kx, t->h * ky, al);
-  } else roundRect(f, cx - w / 2, cy - h / 2, w, h, 6 * S, 0, 0x30343c, al);
-  if (p.ring.v > .01) roundRect(f, floor(cx - w / 2 + .5), floor(cy - h / 2 + .5), floor(w + .5), floor(h + .5), 6 * S, 3 * S, kAccent, al * p.ring.v);
-  if (!p.has) {
-    const double fs = 13 * S; const double room = w - 16 * S;
-    if (widthOf(p.name, fs, true) <= room) drawText(p.name, cx, cy, fs, true, 1, al * .88, false, 1);
-    else {                                                      // two lines
-      const std::vector<str> words = split(p.name, ' '); str a, b;
-      for (const str &q : words) if (b.empty() && (a.empty() || widthOf(a + " " + q, fs, true) <= room)) a += (a.empty() ? "" : " ") + q; else b += (b.empty() ? "" : " ") + q;
-      drawText(fitText(a, fs, true, room), cx, cy - (b.empty() ? 0 : 9 * S), fs, true, 1, al * .88, false, 1);
-      if (!b.empty()) drawText(fitText(b, fs, true, room), cx, cy + 9 * S, fs, true, 1, al * .88, false, 1);
-    }
-  } else if (v.names() && p.s.v < 1.3) drawText(fitText(p.name, 12 * S, false, w + 20 * S), cx, cy + h / 2 + 13 * S, 12 * S, false, 1, al * .85, true, 1);
-  if (p.fav) roundRect(f, cx + w / 2 - 14 * S, cy - h / 2 + 6 * S, 8 * S, 8 * S, 4 * S, 0, 0xffcc00, al);
+    if (fabs(w - iw) < .6 && fabs(h - ih) < .6) opPut(t, (int)floor(cx - iw / 2. + .5) - t->pad, (int)floor(cy - ih / 2. + .5) - t->pad, al);
+    else g_ops.push_back({ Op::SCALED, t, cx - w / 2 - t->pad * kx, cy - h / 2 - t->pad * ky, t->w * kx, t->h * ky, 0, 0, al, 0 });
+  } else opRect(cx - w / 2, cy - h / 2, w, h, 6 * S, 0, 0x30343c, al);
+  if (p.ring.v > .01) opRect(floor(cx - w / 2 + .5), floor(cy - h / 2 + .5), floor(w + .5), floor(h + .5), 6 * S, 3 * S, kAccent, al * p.ring.v);
+  if (p.has && v.names() && p.s.v < 1.3) {
+    if (!p.under || p.underW != p.fw) { p.under = textPic(fitText(p.name, 12 * S, false, p.fw + 20 * S), 12 * S, false, true); p.underW = p.fw; }
+    opPut(p.under, (int)floor(cx - (p.under->w - 4) / 2. + .5), (int)floor(cy + h / 2 + 13 * S - font(12 * S, false).f.GetLineHeight() / 2. + .5), al * .85);
+  }
+  if (p.fav) opRect(cx + w / 2 - 14 * S, cy - h / 2 + 6 * S, 8 * S, 8 * S, 4 * S, 0, 0xffcc00, al);
+}
+static void describe()                                          // what is on the picture now, from back to front
+{
+  View &v = *g_v; g_ops.clear();
+  if (v.ghost) {                                                // only the plugin under the cursor is left
+    const int w = v.fb->getWidth(), h = v.fb->getHeight();
+    g_ops.push_back({ Op::FILL, nullptr, 0, 0, 0, 0, 0, 0, 1, 0x15171b });
+    if (v.dragged && v.dragged->src) { PicP t = bake(v.dragged->src, w - (int)(16 * S), h - (int)(38 * S), S, 0, S); opPut(t, (int)(8 * S) - t->pad, (int)(8 * S) - t->pad, 1); }
+    drawText(fitText(v.label.empty() && v.dragged ? v.dragged->name : v.label, 13 * S, true, w - 10 * S), w / 2., h - 15 * S, 13 * S, true, 1, false, 1);
+    return;
+  }
+  const double rv = std::max(0., std::min(1., v.reveal.v));
+  g_ops.push_back({ Op::EDITOR, nullptr, 0, 0, 0, 0, 0, 0, rv, 0 });
+  std::vector<Item *> top;
+  for (ItemP &p : v.data.items) if (p->shown) { if (p->z) top.push_back(p.get()); else drawItem(*p, rv, v.zoom.v); }
+  std::stable_sort(top.begin(), top.end(), [](Item *x, Item *y) { return x->z < y->z; });
+  for (Item *p : top) if (p->z < 100) drawItem(*p, rv, v.zoom.v);
+  for (auto &l : v.labels) drawText(l.name, l.x.v, l.y.v, l.size.v * S, false, l.lit.v * rv, true, 1);
+  const double mid = v.W / 2.;
+  if (v.lens.v > .01) opPut(lensPic(), (int)floor(mid - 9 * S - 2 + .5), (int)floor(20 * S - 2 + .5), v.lens.v * .9 * rv);       // magnifying glass
+  if (!v.query.empty()) {
+    drawText(v.query, mid, 30 * S, 22 * S, true, rv, true, 1);
+    if (fmod(now(), 1.1) < .6) opRect(floor(mid + widthOf(v.query, 22 * S, true) / 2. + 4 * S), 18 * S, std::max(2., 2 * S), 24 * S, S, 0, kAccent, rv);
+  }
+  const bool told = now() < v.sayUntil;
+  drawText(told ? v.said : v.target, mid, 57 * S, 14 * S, false, (told ? 1 : .72) * rv, true, 1);
+  drawText("Settings", v.W - 18 * S, 27 * S, 13 * S, false, (v.gearHot ? 1 : .65) * rv, true, 2);
+  drawText(v.scanText, v.W - 110 * S, 27 * S, 13 * S, false, (v.scanHot ? 1 : .65) * rv, true, 2);
+  for (Item *p : top) if (p->z >= 100) drawItem(*p, rv, v.zoom.v);
+  if (v.plate.v > .01) {
+    const double al = v.plate.v * rv, h = 49 * S;
+    for (int i = 4; i > 0; i--) opRect(v.plateX - i * S, v.plateY.v - i * S + 3 * S, v.plateW + 2 * i * S, h + 2 * i * S, (9 + i) * S, 0, 0, al * .09);
+    opRect(v.plateX, v.plateY.v, v.plateW, h, 9 * S, 0, 0x08080a, al * .95);
+    drawText(fitText(v.tagName, 15 * S, true, v.plateW - 26 * S), v.plateX + 14 * S, v.plateY.v + 16 * S, 15 * S, true, al, false);
+    drawText(fitText(v.tagInfo, 12 * S, false, v.plateW - 26 * S), v.plateX + 14 * S, v.plateY.v + 34 * S, 12 * S, false, al * .65, false);
+  }
 }
 static void render()
 {
-  View &v = *g_v; const Frame f = frame(v.fb.get());
-  if (v.ghost) {                                                // only the plugin under the cursor is left
-    for (int y = 0; y < f.h; y++) std::fill_n(f.d + (ptrdiff_t)y * f.span, f.w, 0x15171b);
-    if (v.dragged && v.dragged->src) { PicP t = bake(v.dragged->src, f.w - (int)(16 * S), f.h - (int)(38 * S), S, 0, S); put(f, *t, (int)(8 * S) - t->pad, (int)(8 * S) - t->pad, 1); }
-    drawText(fitText(v.label.empty() && v.dragged ? v.dragged->name : v.label, 13 * S, true, f.w - 10 * S), f.w / 2., f.h - 15 * S, 13 * S, true, 1, 1, false, 1);
-    return;
-  }
-  const double rv = std::max(0., std::min(1., v.reveal.v)); const Frame a = frame(&v.clear), b = frame(&v.dark);
-  const unsigned k = (unsigned)(rv * 256 + .5);
-  for (int y = 0; y < f.h; y++) {
-    px_t *d = f.d + (ptrdiff_t)y * f.span; const px_t *p = a.d + (ptrdiff_t)y * a.span, *q = b.d + (ptrdiff_t)y * b.span;
-    if (k >= 256) memcpy(d, q, f.w * 4); else for (int x = 0; x < f.w; x++) d[x] = mix(p[x], q[x], k);
-  }
-  std::vector<Item *> top;
-  for (ItemP &p : v.data.items) if (p->shown) { if (p->z) top.push_back(p.get()); else drawItem(f, *p, rv, v.zoom.v); }
-  std::stable_sort(top.begin(), top.end(), [](Item *x, Item *y) { return x->z < y->z; });
-  for (Item *p : top) if (p->z < 100) drawItem(f, *p, rv, v.zoom.v);
-  for (auto &l : v.labels) drawText(l.name, l.x.v, l.y.v, l.size.v * S, false, 1, l.lit.v * rv, true, 1);
-  const double mid = v.W / 2.;
-  if (v.lens.v > .01) {                                         // magnifying glass
-    const double al = v.lens.v * .9 * rv, r = 7 * S, cx = mid - 2 * S, cy = 27 * S;
-    roundRect(f, cx - r, cy - r, 2 * r, 2 * r, r, 2 * S, 0xffffff, al);
-    LICE_ThickFLine(v.fb.get(), cx + r * .72, cy + r * .72, cx + r * 1.65, cy + r * 1.65, LICE_RGBA(255, 255, 255, 255), (float)al, LICE_BLIT_MODE_COPY, (int)(2 * S + .5));
-  }
-  if (!v.query.empty()) {
-    drawText(v.query, mid, 30 * S, 22 * S, true, 1, rv, true, 1);
-    if (fmod(now(), 1.1) < .6) roundRect(f, floor(mid + widthOf(v.query, 22 * S, true) / 2. + 4 * S), 18 * S, std::max(2., 2 * S), 24 * S, S, 0, kAccent, rv);
-  }
-  const bool told = now() < v.sayUntil;
-  drawText(told ? v.said : v.target, mid, 57 * S, 14 * S, false, 1, (told ? 1 : .72) * rv, true, 1);
-  drawText("Settings", v.W - 18 * S, 27 * S, 13 * S, false, 1, (v.gearHot ? 1 : .65) * rv, true, 2);
-  drawText(v.scanText, v.W - 110 * S, 27 * S, 13 * S, false, 1, (v.scanHot ? 1 : .65) * rv, true, 2);
-  for (Item *p : top) if (p->z >= 100) drawItem(f, *p, rv, v.zoom.v);
-  if (v.plate.v > .01) {
-    const double al = v.plate.v * rv, h = 49 * S;
-    for (int i = 4; i > 0; i--) roundRect(f, v.plateX - i * S, v.plateY.v - i * S + 3 * S, v.plateW + 2 * i * S, h + 2 * i * S, (9 + i) * S, 0, 0, al * .09);
-    roundRect(f, v.plateX, v.plateY.v, v.plateW, h, 9 * S, 0, 0x08080a, al * .95);
-    drawText(fitText(v.tagName, 15 * S, true, v.plateW - 26 * S), v.plateX + 14 * S, v.plateY.v + 16 * S, 15 * S, true, 1, al, false);
-    drawText(fitText(v.tagInfo, 12 * S, false, v.plateW - 26 * S), v.plateX + 14 * S, v.plateY.v + 34 * S, 12 * S, false, 1, al * .65, false);
-  }
+  View &v = *g_v; describe();
+  const Frame whole = frame(v.fb.get()), a = v.ghost ? whole : frame(&v.clear), b = v.ghost ? whole : frame(&v.dark);
+  const int parts = whole.h > 300 ? whole.h / 32 : 1;            // a band this low stays in the processor cache
+  g_crew.run(parts, [&](int i) {
+    Frame f = whole; f.y0 = (int)((long long)whole.h * i / parts); f.y1 = (int)((long long)whole.h * (i + 1) / parts);
+    for (const Op &o : g_ops) switch (o.kind) {
+      case Op::EDITOR: { const unsigned k = (unsigned)(o.alpha * 256 + .5);
+        for (int y = f.y0; y < f.y1; y++) { px_t *d = f.d + (ptrdiff_t)y * f.span; const px_t *q = b.d + (ptrdiff_t)y * b.span; if (k >= 256) memcpy(d, q, (size_t)f.w * 4); else lerpRow(d, a.d + (ptrdiff_t)y * a.span, q, f.w, k); }
+        break; }
+      case Op::FILL: for (int y = f.y0; y < f.y1; y++) std::fill_n(f.d + (ptrdiff_t)y * f.span, f.w, o.col); break;
+      case Op::PUT: put(f, *o.p, (int)o.x, (int)o.y, o.alpha); break;
+      case Op::SCALED: putScaled(f, *o.p, o.x, o.y, o.w, o.h, o.alpha); break;
+      case Op::RECTANGLE: roundRect(f, o.x, o.y, o.w, o.h, o.r, o.line, o.col, o.alpha); break;
+    }
+  });
 }
 static void present(HDC dc) { View &v = *g_v; if (v.fb) BitBlt(dc, 0, 0, v.fb->getWidth(), v.fb->getHeight(), v.fb->getDC(), 0, 0, SRCCOPY); }
 
@@ -821,6 +944,7 @@ enum { WM_PPFRAME = WM_USER + 77 };
 static std::atomic<bool> g_run(false), g_pending(false);
 #ifdef _WIN32
 static std::thread g_pace; static std::atomic<bool> g_paceQuit(false); static HANDLE g_paceEv;
+static std::atomic<double> g_beat(0);                           // when the screen was last refreshed
 static void pace(HWND w)
 {
   typedef HRESULT(WINAPI * Flush)(); HMODULE m = LoadLibraryA("dwmapi.dll"); Flush flush = 0;
@@ -829,6 +953,7 @@ static void pace(HWND w)
     if (!g_run) { WaitForSingleObject(g_paceEv, 1000); continue; }
     const double t = now();
     if (!flush || FAILED(flush()) || now() - t < .001) Sleep(7);
+    g_beat = now();
     if (g_run && !g_paceQuit && !g_pending.exchange(true)) PostMessage(w, WM_PPFRAME, 0, 0);
   }
   if (m) FreeLibrary(m);
@@ -855,13 +980,17 @@ static void destroy();
 static void frameTick()
 {
   if (!g_v || !g_wnd) return;
-  View &v = *g_v; const double t = now(), dt = v.last > 0 ? std::min(.05, t - v.last) : 1 / 60.; v.last = t;
+  View &v = *g_v; double t = now();
+#ifdef _WIN32
+  { const double b = g_beat; if (t - b < .05 && b > v.last) t = b; }           // steps follow the screen, not the moment the message arrived
+#endif
+  const double dt = v.last > 0 ? std::min(.05, t - v.last) : 1 / 60.; v.last = t;
   bool move = collect();
   if (v.benchTo > 0) {
     if (v.frames++) v.worst = std::max(v.worst, t - v.benchT);
     v.benchT = t;
-    v.scroll.set(v.maxX() * (.5 - .5 * cos((t - v.benchFrom) * 3))); askVisible(false); move = true;
-    if (t > v.benchTo) { char b[96]; snprintf(b, sizeof(b), "%.1f fps, worst %.1f ms", v.frames / (t - v.benchFrom), v.worst * 1000); v.benchText = b; v.benchTo = 0; }
+    if (v.benchZoom) v.zoom.set(1.06 + .05 * cos((t - v.benchFrom) * 5)); else v.scroll.set(v.maxX() * (.5 - .5 * cos((t - v.benchFrom) * 3))); askVisible(false); move = true;
+    if (t > v.benchTo) { char b[160]; snprintf(b, sizeof(b), "%.1f fps, worst %.1f ms, drawing %.2f ms, showing %.2f ms", v.frames / (t - v.benchFrom), v.worst * 1000, v.drawT / std::max(1, v.draws) * 1000, v.showT / std::max(1, v.draws) * 1000); v.benchText = b; v.benchTo = 0; }
   }
   if (v.scroll.step(dt, v.wheelW, .3)) { move = true; v.scrollT = t; }
   else if (v.scrolling && t - v.scrollT > .06) { v.scrolling = false; move = true; if (!v.hover) hoverAt(v.mouse.x, v.mouse.y); }
@@ -880,8 +1009,9 @@ static void frameTick()
   static int blink; const int bl = v.query.empty() ? 0 : 1 + (fmod(t, 1.1) < .6); if (bl != blink) { blink = bl; move = true; }
   static bool told; if (told != (t < v.sayUntil)) { told = !told; move = true; }
   if (move || v.dirty) {
-    v.dirty = false; render();
+    v.dirty = false; const double t0 = now(); render(); const double t1 = now();
     HDC dc = GetDC(g_wnd); if (dc) { present(dc); ReleaseDC(g_wnd, dc); }
+    v.drawT += t1 - t0; v.showT += now() - t1; v.draws++;
 #ifndef _WIN32
     InvalidateRect(g_wnd, NULL, FALSE);
 #endif
@@ -1035,6 +1165,7 @@ static LRESULT WINAPI proc(HWND h, UINT msg, WPARAM w, LPARAM l)
 
 // ------------------------------------------------------------------ interface
 void PPViewInit(void *main) { g_main = (HWND)main; }
+static double g_scale;                                          // tests: display scale
 static void setScale()
 {
 #ifdef _WIN32
@@ -1045,7 +1176,7 @@ static void setScale()
 #else
   double s = SWELL_GetScaling256() / 256.;
 #endif
-  S = std::max(.75, std::min(4., s));
+  S = std::max(.75, std::min(4., g_scale > 0 ? g_scale : s));
 }
 double PPViewScale() { setScale(); return S; }
 static void destroy()
@@ -1162,10 +1293,10 @@ static bool savePng(const char *path, int w, int h, const std::function<const px
   const bool ok = !ferror(f); return fclose(f) == 0 && ok;
 }
 static bool savePng(const char *path, const Pic &p) { return savePng(path, p.w, p.h, [&](int y) { return &p.d[(size_t)y * p.w]; }); }
-static bool plain(const Frame &f)                               // one single colour: nothing was drawn
+static bool plain(const Frame &f, int top = 0)                  // one single colour from the row "top" down: nothing was drawn
 {
-  const px_t c = f.d[0] & 0xFFFFFF;
-  for (int y = 0; y < f.h; y += 3) for (int x = 0; x < f.w; x += 3) if ((f.d[(ptrdiff_t)y * f.span + x] & 0xFFFFFF) != c) return false;
+  const px_t c = f.d[(ptrdiff_t)(top + 2) * f.span + 3] & 0xFFFFFF;
+  for (int y = top ? top + 2 : 0; y < f.h; y += 3) for (int x = 0; x < f.w - (top ? 3 : 0); x += 3) if ((f.d[(ptrdiff_t)y * f.span + x] & 0xFFFFFF) != c) return false;
   return true;
 }
 const char *PPCapture(void *hwnd, const char *big, const char *small)
@@ -1200,6 +1331,7 @@ const char *PPCapture(void *hwnd, const char *big, const char *small)
   if (!ok) { HDC d = GetDC(h); if (d) { BitBlt(b.getDC(), 0, 0, w, hh, d, 0, 0, SRCCOPY); ReleaseDC(h, d); ok = !plain(frame(&b)); } }
 #endif
   if (!ok) return "fail";
+  const int strip = (int)(34 * S); if (hh > strip * 2 && plain(frame(&b), strip)) return "blank";       // only REAPER's own strip so far: the plugin is still loading
   const Frame f = frame(&b); std::vector<px_t> t((size_t)w * hh); for (int y = 0; y < hh; y++) memcpy(&t[(size_t)y * w], f.d + (ptrdiff_t)y * f.span, w * 4);
   const int bw = std::min(w, 1000); PicP B = resample(t.data(), w, hh, w, 0, 0, w, hh, bw, std::max(1, (int)((double)hh * bw / w + .5)));
   const int sw = std::min(w, 380); PicP s = resample(t.data(), w, hh, w, 0, 0, w, hh, sw, std::max(1, (int)((double)hh * sw / w + .5)));
@@ -1380,7 +1512,8 @@ const char *PPViewDebug(const char *cmd)
 {
   static str out; out = ""; const std::vector<str> f = split(cmd, '\t');
   auto arg = [&](size_t i) { return i < f.size() ? f[i] : str(); };
-  if (f[0] == "images") { char b[64]; snprintf(b, sizeof(b), "%d loaded", (int)g_images.size()); collect(); out = b; }
+  if (f[0] == "scale") g_scale = atof(arg(1).c_str());
+  else if (f[0] == "images") { char b[64]; snprintf(b, sizeof(b), "%d loaded", (int)g_images.size()); collect(); out = b; }
   else if (f[0] == "keys") { char b[200]; HWND h = GetFocus(), c = chainOf(h); snprintf(b, sizeof(b), "focus=%p chain=%p ctrl=%d view=%d list=%d", (void *)h, (void *)c, ctrlDown(), g_v ? 1 : 0, c && GetDlgItem(c, kList) ? 1 : 0); out = b; }
   else if (f[0] == "buttons") { for (ChainButton &b : g_buttons) { RECT r; GetWindowRect(b.wnd, &r); char t[256] = "", o[400]; GetWindowText(b.chain, t, sizeof(t)); snprintf(o, sizeof(o), "'%s' %d,%d %dx%d visible=%d\n", t, (int)r.left, (int)r.top, (int)(r.right - r.left), (int)abs((int)(r.bottom - r.top)), IsWindowVisible(b.wnd) ? 1 : 0); out += o; } }
   if (!g_v) return out.c_str();
@@ -1388,7 +1521,7 @@ const char *PPViewDebug(const char *cmd)
   if (f[0] == "state") { char b[400]; snprintf(b, sizeof(b), "doc=%.0f x=%.0f size=%dx%d scale=%.2f filter=%s query=%s hover=%s tiles=%d frames=%d", v.doc, v.scroll.v, v.W, v.H, S, v.filter.c_str(), v.query.c_str(), v.hover ? v.hover->name.c_str() : "-", (int)std::count_if(v.data.items.begin(), v.data.items.end(), [](const ItemP &p) { return !!p->tile; }), v.frames); out = b; }
   else if (f[0] == "filter") choose(arg(1)); else if (f[0] == "search") type(arg(1)); else if (f[0] == "wheel") wheel(atoi(arg(1).c_str()), arg(2) == "1");
   else if (f[0] == "where") { for (ItemP &p : v.data.items) if (p->on && p->name == arg(1)) { char b[64]; snprintf(b, sizeof(b), "%d %d", (int)(p->fx + p->fw / 2 - v.scroll.v), (int)(p->fy + p->fh / 2)); out = b; } for (auto &l : v.labels) if (l.name == arg(1)) { char b[64]; snprintf(b, sizeof(b), "%d %d", (int)l.x.to, (int)l.y.to); out = b; } }
-  else if (f[0] == "bench") { if (v.benchTo <= 0 && v.benchText.empty()) { v.frames = 0; v.worst = 0; v.benchFrom = now(); v.benchTo = v.benchFrom + 2; wake(); } else { out = v.benchText; if (v.benchTo <= 0) v.benchText = ""; } }
+  else if (f[0] == "bench" || f[0] == "zoom") { if (f[0] == "zoom") v.benchZoom = true; if (v.benchTo <= 0 && v.benchText.empty()) { v.frames = 0; v.worst = v.drawT = v.showT = 0; v.draws = 0; v.benchFrom = now(); v.benchTo = v.benchFrom + 2; wake(); } else { out = v.benchText; if (v.benchTo <= 0) v.benchText = ""; } }
   else if (f[0] == "shot") { const Frame q = frame(v.fb.get()); savePng(arg(1).c_str(), q.w, q.h, [&](int y) { return q.d + (ptrdiff_t)y * q.span; }); }
   return out.c_str();
 }

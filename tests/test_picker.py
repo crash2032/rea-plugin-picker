@@ -77,7 +77,24 @@ for system,cut,opens in (('Win64','27','cmd.exe'),('Other','27','xdg-open')):
     s.run('PluginPicker_Scan.lua'); s.step(3); assert 'crashed' not in open(D+'plugins.tsv').read()
 # "Retry skipped" takes both kinds
 s.G.x=0; f=open(D+'plugins.tsv','a'); f.write('hardstop__raytown_productions\t\t\t\t\t\t\tcrashed\n'); f.close()
-s.run('PluginPicker_Settings.lua'); s.step(3); s.click(450,625); assert 'crashed' not in open(D+'plugins.tsv').read()
+s.run('PluginPicker_Settings.lua'); s.step(3); s.click(450,587); assert 'crashed' not in open(D+'plugins.tsv').read()
+# "Clear previews": the pictures go, everything else stays
+T=D+'thumbs/'; os.makedirs(T,exist_ok=True); open(T+'notes.txt','w').write('x')
+for n in ('hardstop__raytown_productions','gone__x'): fakeimg(n,T+n+'_s.png',T+n+'.png')
+rows=[l.split('\t') for l in open(D+'plugins.tsv').read().split('\n') if l and not l.startswith('hardstop__')]; rows.append(['hardstop__raytown_productions','Clipper','','1','','7','99','failed','500','300','3']); rows.append(['bad__x','','','','','','','crashed','','',''])
+open(D+'plugins.tsv','w').write('\n'.join('\t'.join(l) for l in rows)+'\n')
+s=Sim(vw=2880,vh=1800); s.system='Other'; s.box=''; wire(s); s.run('PluginPicker_Settings.lua'); s.step(3); s.answer=7; s.click(650,587); assert 'Delete all previews? 4' in s.box or '%d files'%len([f for f in os.listdir(T) if f.endswith('.png')]) in s.box,s.box
+assert os.path.exists(T+'hardstop__raytown_productions.png'); s.answer=6; s.click(650,587); assert os.listdir(T)==['notes.txt'],os.listdir(T)
+db={l.split('\t')[0]:l.split('\t') for l in open(D+'plugins.tsv').read().split('\n')}; assert db['hardstop__raytown_productions'][1:]==['Clipper','','1','','7','99','','','','4'],db['hardstop__raytown_productions']; assert db['bad__x'][7]=='crashed'
+v=[l.split('\t') for l in open(D+'view.tsv') if l.startswith('P\thardstop__')][0]; assert v[6]=='0' and v[10]=='1'; s.box=''; s.click(650,587); assert 'no previews' in s.box
+# a plugin that is slow to draw is looked at again, a window that stays empty is not kept as a picture
+for blank,want in ((3,'ok'),(10**6,'failed')):
+    s=Sim(vw=2880,vh=1800); s.system='Win64'; wire(s); s.fx=s.fx[:0]+[('VST3: Slow (M)','slow.vst3')]; left=[blank]; real=s.r_PluginPicker_Capture
+    def cap(*a,left=left,real=real): left[0]-=1; return 'blank' if left[0]>=0 else real(*a)
+    s.r_PluginPicker_Capture=cap; s.projects=['P0']; s.cur=0; s.run('PluginPicker_Scan.lua'); s.step(3); s.click(445,388); s.step(900)
+    m=[l.split('\t') for l in open(D+'plugins.tsv') if l.startswith('slow__m')]; assert m and (m[0][7]=='failed')==(want=='failed') and os.path.exists(T+'slow__m.png')==(want=='ok'),(want,m,left)
+    for f in os.listdir(T): os.remove(T+f) if f.startswith('slow') else None
+    open(D+'plugins.tsv','w').write('')
 # a small screen: the window stays inside it
 s=Sim(vw=1366,vh=768); s.system='Win64'; wire(s); s.run('PluginPicker_Settings.lua'); s.step(3); assert s.G.w<=1346 and s.G.h<=708
 # REAPER refuses other types when a script calls a function of an extension

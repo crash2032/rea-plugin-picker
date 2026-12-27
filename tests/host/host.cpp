@@ -186,8 +186,19 @@ static void scenario()
   at(.4, [] { logf("END"); g_quit = true; });
 }
 
+// only the speed: opening, scrolling, changing the category
+static void bench()
+{
+  at(.3, [] { double t = secs(); viewOpen(); logf("open: %.0f ms", (secs() - t) * 1000); });
+  at(4, [] { dbg("bench"); });
+  at(2.6, [] { logf("scrolling: %s", dbg("bench").c_str()); dbg("shot\t" + g_out + "/bench.png"); dbg("wheel\t-120"); });
+  at(1, [] { dbg("shot\t" + g_out + "/bench2.png"); dbg("zoom"); });
+  at(2.6, [] { logf("zooming: %s", dbg("bench").c_str()); logf("END"); g_quit = true; });
+}
+
 int main(int argc, char **argv)
 {
+  int MW = 1366, MH = 760; if (getenv("PP_SIZE")) sscanf(getenv("PP_SIZE"), "%dx%d", &MW, &MH);
   if (argc < 4) return 1;
   g_view = argv[2]; g_out = argv[3]; g_dir = g_out + "/res"; g_log = fopen((g_out + "/log.txt").c_str(), "w");
   reaper_plugin_info_t rec = {}; rec.caller_version = REAPER_PLUGIN_VERSION; rec.Register = Register; rec.GetFunc = GetFunc;
@@ -195,7 +206,7 @@ int main(int argc, char **argv)
   SetProcessDPIAware(); INITCOMMONCONTROLSEX ic = { sizeof(ic), ICC_LISTVIEW_CLASSES }; InitCommonControlsEx(&ic);
   WNDCLASSA c = {}; c.lpfnWndProc = mainProc; c.lpszClassName = "HostMain"; c.hCursor = LoadCursor(NULL, IDC_ARROW); RegisterClassA(&c); c.lpfnWndProc = plugProc; c.lpszClassName = "HostPlug"; RegisterClassA(&c);
   WNDCLASSA d = {}; d.lpfnWndProc = fxProc; d.lpszClassName = "HostFx"; d.hbrBackground = (HBRUSH)(COLOR_3DFACE + 1); d.hCursor = LoadCursor(NULL, IDC_ARROW); RegisterClassA(&d);
-  g_main = CreateWindowA("HostMain", "REAPER", WS_OVERLAPPEDWINDOW | WS_VISIBLE, 0, 0, 1366, 760, NULL, NULL, NULL, NULL);
+  g_main = CreateWindowA("HostMain", "REAPER", WS_OVERLAPPEDWINDOW | WS_VISIBLE, 0, 0, MW, MH, NULL, NULL, NULL, NULL);
   g_fx = CreateWindowA("HostFx", "FX: Track 1 \"Vocal\"", WS_OVERLAPPEDWINDOW | WS_VISIBLE, 200, 150, 640, 400, g_main, NULL, NULL, NULL);
   CreateWindowA("BUTTON", "Add", WS_CHILD | WS_VISIBLE, 3, 330, 46, 23, g_fx, (HMENU)1075, NULL, NULL); CreateWindowA("BUTTON", "Remove", WS_CHILD | WS_VISIBLE, 53, 330, 53, 23, g_fx, (HMENU)1058, NULL, NULL);
   CreateWindowA("SysListView32", "", WS_CHILD | WS_VISIBLE | WS_BORDER, 3, 2, 228, 325, g_fx, (HMENU)1076, NULL, NULL);
@@ -206,7 +217,7 @@ int main(int argc, char **argv)
   SWELL_initargs(&argc, &argv); SWELL_Internal_PostMessage_Init(); SWELL_ExtendedAPI("APPNAME", (void *)"host");
   #undef min
   #undef max
-  g_main = CreateDialogParam(NULL, (const char *)(INT_PTR)0x400001, NULL, (DLGPROC)mainProc, 0); SetWindowText(g_main, "REAPER"); SetWindowPos(g_main, NULL, 0, 0, 1366, 760, SWP_NOZORDER); ShowWindow(g_main, SW_SHOW);
+  g_main = CreateDialogParam(NULL, (const char *)(INT_PTR)0x400001, NULL, (DLGPROC)mainProc, 0); SetWindowText(g_main, "REAPER"); SetWindowPos(g_main, NULL, 0, 0, MW, MH, SWP_NOZORDER); ShowWindow(g_main, SW_SHOW);
   g_fx = CreateDialogParam(NULL, (const char *)(INT_PTR)0x400001, g_main, (DLGPROC)fxProc, 0); SetWindowText(g_fx, "FX: Track 1 \"Vocal\""); SetWindowPos(g_fx, NULL, 200, 150, 640, 400, SWP_NOZORDER);
   SWELL_MakeSetCurParms(1, 1, 0, 0, g_fx, false, false); SWELL_MakeButton(0, "Add", 1075, 3, 330, 46, 23, 0); SWELL_MakeButton(0, "Remove", 1058, 53, 330, 53, 23, 0); SWELL_MakeControl("", 1076, "SysListView32", LVS_REPORT, 3, 2, 228, 325, 0); SWELL_MakeSetCurParms(1, 1, 0, 0, NULL, false, false);
   g_plug = CreateDialogParam(NULL, NULL, g_fx, (DLGPROC)plugProc, 0); SetWindowPos(g_plug, NULL, 238, 27, 380, 320, SWP_NOZORDER); ShowWindow(g_plug, SW_SHOW); ShowWindow(g_fx, SW_SHOW);
@@ -215,7 +226,8 @@ int main(int argc, char **argv)
   int (*entry)(HINSTANCE, reaper_plugin_info_t *); *(void **)&entry = dlsym(m, "ReaperPluginEntry"); HINSTANCE hi = 0;
 #endif
   rec.hwnd_main = g_main; const int ok = entry(hi, &rec); logf("entry: %d, api functions: %d", ok, (int)g_api.size());
-  scenario(); size_t i = 0; double t = secs(), tick = t; g_ext["resident"] = "0";
+  if (getenv("PP_SCALE")) dbg(str("scale\t") + getenv("PP_SCALE"));
+  if (getenv("PP_BENCH")) bench(); else scenario(); size_t i = 0; double t = secs(), tick = t; g_ext["resident"] = "0";
   while (!g_quit) {
     pump();
     if (secs() - tick > .03) { tick = secs(); for (size_t k = 0; k < g_timers.size(); k++) if (g_timers[k]) g_timers[k](); }

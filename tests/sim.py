@@ -129,6 +129,9 @@ class Sim:
     def r_PluginPicker_ViewTarget(s,t): s.target=t
     def r_PluginPicker_ViewDragLabel(s,t): s.label=t
     def r_MB(s,t,h,k): s.box=t; return 1
+    def r_ShowMessageBox(s,t,h,k): s.box=t; return s.answer
+    answer=6
+    def r_EnumerateFiles(s,d,i): l=sorted(f for f in os.listdir(d) if os.path.isfile(d+'/'+f)); return l[i] if 0<=i<len(l) else None
     # ---- gfx
     def g_init(s,title,w=0,h=0,dock=0,x=0,y=0):
         k=s.scale if s.system.startswith(('mac','OSX')) else 1; s.win=(title,w,h,x,y);     # elsewhere a window is counted in pixels

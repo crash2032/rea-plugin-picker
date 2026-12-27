@@ -420,7 +420,7 @@ function C.capture_start(p, hwnd)
   r.ExecProcess("/bin/sh " .. C.shq(C.dir .. "capture.sh") .. " " .. C.shq(JOB), -1)
   C.cap = { p = p, t = r.time_precise() }
 end
--- nil while running; then "ok", "noperm", "nowindow", "fail" or "timeout"
+-- nil while running; then "ok", "noperm", "nowindow", "blank" (the plugin has not drawn anything yet), "fail" or "timeout"
 function C.capture_poll()
   local cap = C.cap
   if not cap then return "fail" end
@@ -439,6 +439,31 @@ function C.capture_poll()
     return st or "fail"
   end
   if r.time_precise() - cap.t > 12 then C.cap = nil; return "timeout" end
+end
+
+-- Number and size of all preview files, also those of plugins that are gone.
+function C.previews()
+  local t, bytes, i = {}, 0, 0
+  r.EnumerateFiles(C.thumbs, -1)                   -- forget what was read earlier
+  while true do
+    local n = r.EnumerateFiles(C.thumbs, i)
+    if not n then break end
+    if n:lower():match("%.png$") then
+      local f = io.open(C.thumbs .. "/" .. n, "rb")
+      if f then bytes = bytes + (f:seek("end") or 0); f:close(); t[#t+1] = n end
+    end
+    i = i + 1
+  end
+  return t, bytes
+end
+-- Deletes them. Favorites, categories and everything else about the plugins stays.
+function C.clear_previews()
+  for _, n in ipairs((C.previews())) do os.remove(C.thumbs .. "/" .. n) end
+  for _, m in pairs(C.db) do
+    m.w, m.h, m.ver = nil, nil, (m.ver or 0) + 1
+    if m.status == "failed" then m.status = nil end      -- a plugin that took REAPER down stays out until "Retry skipped"
+  end
+  C.save_db()
 end
 
 ---------------------------------------------------------------- running the other scripts

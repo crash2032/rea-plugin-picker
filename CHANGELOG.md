@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.3.0
+
+- Windows, Linux: drawing is about three times faster, more on computers with many cores. Opening, scrolling and category changes are smoother, above all in large windows
+- Windows, Linux: the mouse wheel answers faster
+- Settings: "Clear previews" deletes all pictures. Favorites, categories and hidden plugins stay
+- Windows, Linux: a plugin that is slow to load is no longer captured as an empty white window
+
 ## 1.2.0
 
 - Stream Deck: choose the plugins in a category key yourself and drag them into order (Contents: My own list). Works on the category key and inside the open folder
