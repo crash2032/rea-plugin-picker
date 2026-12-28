@@ -69,10 +69,10 @@ s.pick('Replace Add'); s.hit('Add Picker Button'); assert s.ext['fxbutton']=='2'
 x,y=s.at('72%'); s.move(x+30,y); s.step(); s.G.mouse_cap=1; s.step(2); assert 'dim' not in s.ext; s.move(x-60,y); s.step(2); s.G.mouse_cap=0; s.step(2); assert s.ext['dim']=='30',s.ext.get('dim'); s.ext['dim']='72'
 settings('picker'); s.hit('Open'); assert s.cmds[-1].endswith('PluginPicker.lua') and s.win is None
 # only selected categories: All keeps every plugin, the file for the overlay and for Stream Deck loses the category
-settings('categories'); s.pick('Only selected'); s.hit('All REAPER categories'); assert s.ext['catmode']=='1'; s.step(2); s.hit('Clipper   1'); assert s.ext['cathide']=='Clipper',s.ext; s.keys=[27]; s.step(2)
+settings('categories'); s.pick('Only selected'); s.hit('All categories'); assert s.ext['catmode']=='1'; s.step(2); s.hit('Clipper   1'); assert s.ext['cathide']=='Clipper',s.ext; s.keys=[27]; s.step(2)
 v=read_view(D+'view.tsv'); assert v['cats']['fx']==['Other'] and v['fx']['HardStop']['cats']=='Clipper' and 'Clipper' in v['cats']['allfx']
 go(); assert s.view['cats']['fx']==['Other'] and 'HardStop' in s.view['fx']; s.events.append('close'); over()
-settings('categories'); s.hit('Select none'); assert s.ext['cathide']=='Clipper|Other'; s.hit('Select all'); assert s.ext['cathide']==''; s.ext['cathide']='Clipper'; s.pick('All REAPER categories'); s.hit('Only selected'); s.keys=[27]; s.step(2); assert read_view(D+'view.tsv')['cats']['fx']==['Clipper','Other']
+settings('categories'); s.hit('Select none'); assert s.ext['cathide']=='Clipper|Other'; s.hit('Select all'); assert s.ext['cathide']==''; s.ext['cathide']='Clipper'; s.pick('All categories'); s.hit('Only selected'); s.keys=[27]; s.step(2); assert read_view(D+'view.tsv')['cats']['fx']==['Clipper','Other']
 s.ext.pop('catmode'); s.ext.pop('cathide')
 s.run('PluginPicker_Scan.lua'); s.step(9)
 # REAPER goes down while a plugin loads: that plugin is left out, the recapture goes on with the rest
@@ -174,4 +174,26 @@ v=read_view(D+'view.tsv'); assert q.ext['cathide']=='EQ|Other' and q.ext['catmod
 q=manage(catmode='1',cathide='EQ|Other'); q.inp='Tone'; q.pick('Rename…'); q.hit('EQ',cat=True,btn=2); q.hit('No category',cat=True); q.hit('Show in Picker'); q.hit('Save'); assert q.ext['cathide']=='Tone' and 'Al_pha_1.vst3=Tone' in tags()
 q=manage(catmode='1',cathide='EQ'); q.pick('Delete'); q.hit('EQ',cat=True,btn=2); q.hit('Save'); assert q.ext['cathide']=='' and q.ext['catmode']=='1'
 q=manage(catmode='0',cathide='EQ|Dynamics'); q.hit('EQ',cat=True); q.hit('Show in Picker'); q.hit('Save'); assert q.ext['cathide']=='EQ'      # all were shown: only this one goes
+# User folders. The rules of smart folders are those of WDL/has_strings.h, the numbers in the comments were seen in REAPER
+def write_folders(f):
+    o=''.join(f'[Folder{k+3}]\n'+''.join(f'Item{j}={a}\nType{j}={b}\n' for j,(a,b) in enumerate(l))+f'Nb={len(l)}\n\n' for k,(n,l) in enumerate(f))
+    open('/tmp/rp/reaper-fxfolders.ini','w').write(o+'[Folders]\n'+''.join(f'Id{k}={k+3}\nName{k}={n}\n' for k,(n,_) in enumerate(f))+f'NbFolders={len(f)}\n')
+q=manage(); lua=q.L.eval("function(d) return dofile(d..'core.lua').smart end")(os.path.dirname(HERE)+'/Extensions/PluginPicker/')
+for flt,name,want in (('EQ','VST3: Pro-Q EQ (Fab)',1),('eq fab','VST3: Pro-Q EQ (Fab)',1),('eq xyz','VST3: Pro-Q EQ (Fab)',0),('comp OR eq','VST: ReaEQ (Cockos)',1),('comp or eq','VST: ReaEQ (Cockos)',0),('eq NOT waves','VST3: Q EQ (Waves)',0),('eq NOT waves','VST: ReaEQ (Cockos)',1),
+    ('(comp OR eq) NOT waves','VST: ReaEQ (Cockos)',0),('( comp OR eq ) AND NOT waves','VST: ReaEQ (Cockos)',1),('( comp OR eq ) AND NOT waves','VST3: Q EQ (Waves)',0),('NOT ( comp OR eq )','VST3: Q EQ (Waves)',0),('NOT ( comp OR eq )','VST3: Delay (Waves)',1),('(waves)','VST3: Q (Waves)',1),('"eq"','VST: ReaEQ (Cockos)',0),('"eq"','VST3: Q EQ (Waves)',1),
+    ('"ssl e"','VST3: SSL E Strip (U)',1),('"q eq"','VST3: Q  EQ',0),('^vst3: comp','VST3: Bus Comp (I)',1),('^eq','VST3: EQ',0),('eq$','VST3: Q EQ',1),('eq$','VST3: EQ x',0),('" eq"','VST3: EQual',1),('" eq"','VST: ReaEQ',0),('a OR b c','x b',0),('a b OR c','x c',1),("'(Cockos)' OR '^JS: x$'",'VST: ReaEQ (Cockos)',1),('[x-y] 100%','JS: [X-Y] 100% wet',1)):
+    assert bool(lua(flt,name))==bool(want),(flt,name)
+write_folders([('My EQs',[('/tmp/vst3/Al pha-1.vst3',3),('misc/echo_one',2)]),('dynamics',[('M: Alpha',5)]),('Moved | here',[('C:\\Old\\Delta.vst3',3),('chain.RfxChain',1000)]),('Smart',[('NOT ( alpha OR echo ) ^vst',1048576)]),('Empty',[]),('Two',[('beta',1048576),('/tmp/vst3/Gone.vst3',3)]),('2nd',[('/tmp/vst3/alpha.dll',3)])])
+def cats(**k):
+    for a,b in k.items(): q.ext[a]=b
+    q.ext['page']='categories'; q.run('PluginPicker_Settings.lua'); q.step(3); q.keys=[27]; q.step(2); q.ext.pop('page',None); q.run(P); q.step(16); v=q.view; q.events.append('close'); q.step(20); return v
+base=cats(folders='0',js='1'); os.remove(D+'plugins.tsv'); base=cats(); assert base['cats']['fx']==['Dynamics','EQ','Other'] and base['cats']['inst']==['Instruments']
+v=cats(folders='1'); f=v['fx']; assert f['Alpha']['cats']=='EQ|My EQs|Dynamics|2nd' and f['Echo']['cats']=='My EQs' and f['Delta']['cats']=='Instruments|Moved / here|Smart' and f['Beta']['cats']=='EQ|Dynamics|Smart' and f['Gamma']['cats']=='Smart',{k:x['cats'] for k,x in f.items()}
+assert v['cats']['fx']==['2nd','Dynamics','EQ','Moved / here','My EQs','Smart'] and v['cats']['inst']==['Instruments'] and v['cats']['allfx']==['Dynamics','EQ','Other'],v['cats']
+v=cats(native='0'); f=v['fx']; assert f['Alpha']['cats']=='My EQs|dynamics|2nd' and f['Beta']['cats']=='Smart' and f['Delta']['cats']=='Instruments|Moved / here|Smart' and v['cats']['fx']==['2nd','dynamics','Moved / here','My EQs','Smart'],v['cats']
+# settings: the second switch is there only with folders, a folder can be switched off, a category set in the picker stays
+q.ext.update(folders='0',native='1'); q.ext['page']='categories'; q.run('PluginPicker_Settings.lua'); q.step(3); assert not q.sees('Include REAPER categories'); q.hit('Include User Folders'); q.step(2); assert q.ext['folders']=='1'; q.hit('Include REAPER categories'); assert q.ext['native']=='0'; q.shot('/tmp/folders.png')
+q.pick('Only selected'); q.hit('All categories'); q.step(2); q.hit('My EQs   2'); q.keys=[27]; q.step(2); v=read_view(D+'view.tsv'); assert 'My EQs' not in v['cats']['fx'] and 'Smart' in v['cats']['fx'] and v['fx']['Echo']['cats']=='My EQs'
+q.run(P); q.step(16); q.events.append('cat\t'+q.view['fx']['Echo']['uid']+'\tMine'); q.step(3); assert q.view['fx']['Echo']['cats']=='Mine|My EQs' and 'Mine' in q.view['cats']['allfx']
+os.remove('/tmp/rp/reaper-fxfolders.ini')
 print('ALL OK')

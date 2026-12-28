@@ -25,7 +25,9 @@ local function reload()
   table.sort(cats, function(a, b) return C.before(a.name, b.name) end)
   if sample then gfx.loadimg(PIC, sample.big) end
 end
-local function changed() stale = true end           -- the list for Stream Deck and for the next opening follows when the window closes
+local changed
+local function sources() reload(); changed() end
+function changed() stale = true end           -- the list for Stream Deck and for the next opening follows when the window closes
 
 local quit
 local function leave(script) quit = script end
@@ -65,9 +67,14 @@ function page.picker(x, y, w)
 end
 
 function page.categories(x, y, w)
-  y = U.group(x, y, w, "Categories in the picker", {
-    { label = "Show", sub = "All always shows every plugin", choice = "catmode", names = { "All REAPER categories", "Only selected" }, after = changed },
-  })
+  local rows = {
+    { label = "Show", sub = "All always shows every plugin", choice = "catmode", names = { "All categories", "Only selected" }, after = changed },
+    { label = "Include User Folders", sub = "The folders you made in REAPER's FX browser, smart folders too", toggle = "folders", after = sources },
+  }
+  if cfg.folders == 1 then
+    rows[3] = { label = "Include REAPER categories", sub = "Off: only your folders. Plugins outside of them are under Other", toggle = "native", after = sources }
+  end
+  y = U.group(x, y, w, "Categories in the picker", rows, cfg.folders == 1 and "Plugins you put into a folder yourself are shown even when their format or Built-in plugins is off." or nil)
   if cfg.catmode == 1 then
     local off, rows, any, every = C.hidden_cats(), {}, false, true
     for _, c in ipairs(cats) do
@@ -83,7 +90,7 @@ function page.categories(x, y, w)
         C.set_hidden_cats(off); changed()
       end
     end })
-    y = U.group(x, y, w, nil, rows, "Instruments is always there when you have any. A new category in REAPER is shown until you switch it off.")
+    y = U.group(x, y, w, nil, rows, "Instruments is always there when you have any. A new category or folder in REAPER is shown until you switch it off.")
   end
   return U.group(x, y, w, "Categories of REAPER", {
     { label = "Manage categories", sub = "Choose which plugins are in which category. Applies to all of REAPER, its FX browser too.", button = "Manage…",

@@ -42,6 +42,7 @@ On macOS allow REAPER in System Settings → Privacy & Security → Screen Recor
 Categories are the ones REAPER has for your plugins. Instruments share one category, plugins without a category are under Other.
 
 - **Choose what to show**: Settings → Categories → Show → Only selected, then switch categories on and off. All still shows every plugin
+- **User folders**: Settings → Categories → Include User Folders shows the folders of REAPER's FX browser as categories, smart folders too. Turn off Include REAPER categories to have only your folders. Folders themselves are edited in REAPER's FX browser, FX chains in them are not shown
 - **Manage categories**: Settings → Categories → Manage, or Extensions → Plugin Picker → Manage categories. Left the categories, in the middle the plugins of the selected one, right all plugins with a search field
   - Drag plugins from the right into the middle, or onto any category. Drag them out of the middle to remove or move them
   - Hold Cmd (Ctrl on Windows and Linux) or Shift to select several

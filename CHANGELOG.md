@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.0
+
+- Settings → Categories → Include User Folders: the folders you made in REAPER's FX browser are categories in the picker and on Stream Deck, smart folders too. REAPER's own categories can be left out
+
 ## 1.4.1
 
 - Manage categories: "Show in Picker" for every category

@@ -98,7 +98,7 @@ function on.auto(p) p.mem.ucat = nil; C.save_db(); refresh() end
 function on.delprev(p) os.remove(p.big); os.remove(p.small); refresh() end
 function on.custom(p, filter, offset, query)
   close(false)                             -- the question would open behind the overlay
-  local ok, s = r.GetUserInputs("Category: " .. p.disp, 1, "Separate several with ;,extrawidth=160", table.concat(p.cats, "; "))
+  local ok, s = r.GetUserInputs("Category: " .. p.disp, 1, "Separate several with ;,extrawidth=160", table.concat(p.own, "; "))
   if ok then
     local t = {}
     for c in s:gmatch("[^,;|]+") do c = c:gsub("^%s+", ""):gsub("%s+$", ""); if c ~= "" then t[#t+1] = c end end

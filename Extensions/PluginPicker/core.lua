@@ -20,6 +20,8 @@ C.defaults = {
   names = 0,         -- plugin names under the thumbnails
   crop = C.os == "mac" and 54 or 27,        -- points cut from the top of a captured window (on macOS it includes the title bar)
   catmode = 0,                              -- categories to show in the picker: 0 all, 1 without the ones switched off
+  folders = 0,                              -- 1: the folders of REAPER's FX browser are categories too
+  native = 1,                               -- with folders: 0 leaves out REAPER's own categories
   notrack = 0,                              -- click with no track selected: 0 does nothing, 1 adds a new track
   fxbutton = 1,                             -- FX windows: 0 no button, 1 a Picker button after Remove, 2 the Add button opens the picker
   closeadd = 1, openfx = 1, blur = 1, autocap = 1,
@@ -177,12 +179,119 @@ local function tag_of(p, tags)
   local a, b = tagnames(p)
   return tags[filekey(a)] or tags[filekey(b)]
 end
-local function categorize(p)
+local function categorize(p)                       -- without folders and without Other
   local m = C.db[p.uid]
   if m and m.ucat then return split(tostring(m.ucat)) end
   if p.inst then return { C.INST } end
-  local t = split(p.tag or "")
-  return t[1] and t or { C.OTHER }
+  if C.cfg.folders == 1 and C.cfg.native == 0 then return {} end
+  return split(p.tag or "")
+end
+
+---------------------------------------------------------------- folders of REAPER's FX browser
+-- A smart folder holds a search instead of plugins. The rules are REAPER's (WDL/has_strings.h): words that all have to be
+-- there, AND, OR, NOT, ( groups ), "quotes", ^start and end$.
+local function tokens(s)
+  local t, i = {}, 1
+  while true do
+    i = s:find("%S", i)
+    if not i then return t end
+    local q = s:sub(i, i)
+    if q == '"' or q == "'" or q == "`" then
+      local e = s:find(q, i + 1, true) or #s + 1
+      t[#t+1] = { C.lower(s:sub(i + 1, e - 1)), quoted = true }; i = e + 1
+    else
+      local e = s:find("%s", i) or #s + 1
+      local w = s:sub(i, e - 1)
+      if w == "AND" or w == "OR" or w == "NOT" or w == "(" or w == ")" then t[#t+1] = { w, op = w } else t[#t+1] = { C.lower(w) } end
+      i = e
+    end
+  end
+end
+local function apart(c) return c == "" or c:match("^[%z\1-\127]$") and not c:match("%w") end    -- not part of a word
+local function contains(name, tok)
+  local n, left, right = tok[1], 0, 0              -- 1: only at the start or end of the name, 2: of a word
+  if #n > 1 then
+    local c = n:sub(1, 1)
+    if c == " " then n = n:sub(2); if n:sub(1, 1) ~= " " then left = 2 end elseif c == "^" then n = n:sub(2); left = 1 end
+  end
+  if #n > 1 then
+    local c = n:sub(-1)
+    if c == " " then n = n:sub(1, -2); if n:sub(-1) ~= " " then right = 2 end elseif c == "$" then n = n:sub(1, -2); right = 1 end
+  end
+  if tok.quoted and left == 0 and right == 0 and not n:find("[ \t]") then
+    if not apart(n:sub(1, 1)) then left = 2 end
+    if not apart(n:sub(-1)) then right = 2 end
+  end
+  local i = 1
+  while true do
+    local a, b = name:find(n, i, true)
+    if not a then return false end
+    if (left == 0 or a == 1 or left == 2 and apart(name:sub(a - 1, a - 1)))
+      and (right == 0 or b == #name or right == 2 and apart(name:sub(b + 1, b + 1))) then return true end
+    i = a + 1
+  end
+end
+local function smart(toks, name)
+  name = C.lower(name)
+  local i = 1
+  local function group(deep)                        -- terms joined by OR, up to a closing bracket
+    local any, all, inv, seen = false, true, false, false
+    while i <= #toks do
+      local t = toks[i]
+      i = i + 1
+      if t.op == ")" and deep then break
+      elseif t.op == "OR" then any = any or seen and all; all, inv, seen = true, false, false
+      elseif t.op == "NOT" then inv = not inv
+      elseif t.op ~= "AND" and t[1] ~= "" then
+        local ok
+        if t.op == "(" then ok = group(true) else ok = contains(name, t) end
+        if inv then ok = not ok end
+        all, inv, seen = all and ok, false, true
+      end
+    end
+    return any or all
+  end
+  return group(false)
+end
+C.smart = function(filter, name) return smart(tokens(filter), name) end
+
+local function slashes(s) return (C.lower(s):gsub("\\", "/")) end
+local function base(s) return (slashes(s):gsub("^.*/", ""):gsub("{.*$", "")) end
+-- { name=, at={ plugin = true }, file={ file name = true } or find=words }
+local function read_folders()
+  local sec, cur = {}, nil
+  for line in (C.read(C.res .. "/reaper-fxfolders.ini") or ""):gmatch("[^\r\n]+") do
+    local h = line:match("^%[(.-)%]$")
+    if h then cur = {}; sec[h:lower()] = cur
+    elseif cur then
+      local k, v = line:match("^([^=]+)=(.*)$")
+      if k then cur[k:lower()] = v end
+    end
+  end
+  local out, top = {}, sec.folders or {}
+  for i = 0, (tonumber(top.nbfolders) or 0) - 1 do
+    local f, name = sec["folder" .. (top["id" .. i] or i)], top["name" .. i]
+    name = name and name:gsub("|", "/"):gsub("%s+", " "):gsub("^ ", ""):gsub(" $", "") or ""
+    if f and name ~= "" then
+      local n, e = tonumber(f.nb) or 0, { name = name, at = {}, file = {} }
+      if n == 1 and f.type0 == "1048576" then e.find = tokens(f.item0 or "")
+      else
+        for k = 0, n - 1 do
+          local it, ty = f["item" .. k], f["type" .. k]
+          if it and ty ~= "1048576" and ty ~= "1000" then      -- 1000: an FX chain
+            e.at[slashes(it)] = true
+            if ty == "3" then e.file[base(it)] = true end      -- the same plugin in another place, after moving it
+          end
+        end
+      end
+      if not e.find or #e.find > 0 then out[#out+1] = e end
+    end
+  end
+  return out
+end
+local function in_folder(f, p)
+  if f.find then return smart(f.find, p.name) end
+  return f.at[slashes(p.ident)] or p.fmt:match("^vst") and f.file[base(p.ident)]
 end
 
 -- "Name Mono", "Name (Stereo)", "Name Mono/Stereo": the name without the ending, and how wide the plugin is
@@ -206,6 +315,7 @@ function C.cold() return r.GetExtState("PluginPicker", "listed") ~= "1" end
 local function collect(wanted)
   local tags, devs = read_tags()
   local found, plain = {}, {}
+  local folders, put = C.cfg.folders == 1 and read_folders() or {}, {}      -- put: key of a plugin -> its folders
   local i = 0
   while true do
     local ok, name, ident = r.EnumInstalledFX(i)
@@ -215,16 +325,22 @@ local function collect(wanted)
     if p then
       if p.vendor == "" then p.vendor = devs[filekey((tagname(p)))] or "" end
       p.stock = p.vendor == "Cockos" or p.vendor == "Apple" or (p.fmt == "js" and p.vendor == "")
-      if wanted(p) and on_disk(p) then
+      p.key = C.san(p.disp) .. "__" .. C.san(p.vendor)
+      for k, f in ipairs(folders) do                -- in a folder in one format: belongs there in every format
+        if in_folder(f, p) then
+          put[p.key] = put[p.key] or {}; put[p.key][k] = true
+          p.hand = p.hand or not f.find             -- put there by hand: shown even when its format is off
+        end
+      end
+      if (p.hand or wanted(p)) and on_disk(p) then
         p.tag = tag_of(p, tags)
-        p.key = C.san(p.disp) .. "__" .. C.san(p.vendor)
         found[#found+1] = p; plain[p.key] = true
       end
     end
   end
   r.SetExtState("PluginPicker", "listed", "1", false)
   for _, p in ipairs(found) do
-    p.uid, p.width = p.key, 2
+    p.uid, p.width, p.put = p.key, 2, put[p.key]
     local b, width
     if C.cfg.mono == 1 then b, width = channels(p.disp) end
     if b then
@@ -233,14 +349,16 @@ local function collect(wanted)
       if not plain[key] or width == 1 then p.uid, p.width, p.disp = key, width, b end
     end
   end
-  return found
+  return found, folders
 end
 
 function C.load_list()
   C.load_db()
   local cfg, byuid, list = C.cfg, {}, {}
-  local found = collect(function(p) return cfg[p.fmt] == 1 and (not p.stock or cfg.stock == 1) end)
+  local found, folders = collect(function(p) return cfg[p.fmt] == 1 and (not p.stock or cfg.stock == 1) end)
+  local put = {}                                    -- folders of all versions of a plugin together
   for _, p in ipairs(found) do
+    for k in pairs(p.put or {}) do put[p.uid] = put[p.uid] or {}; put[p.uid][k] = true end
     local o = byuid[p.uid]
     if not o then
       list[#list+1] = p; p.pos = #list; byuid[p.uid] = p
@@ -251,8 +369,20 @@ function C.load_list()
       if better then p.pos = o.pos; list[p.pos] = p; byuid[p.uid] = p; p.tag = p.tag or o.tag else o.tag = o.tag or p.tag end
     end
   end
+  local spelled = { [C.lower(C.INST)] = C.INST, [C.lower(C.OTHER)] = C.OTHER }
   for _, p in ipairs(list) do
-    p.cats = categorize(p)
+    p.own = categorize(p)
+    for _, c in ipairs(p.own) do spelled[C.lower(c)] = spelled[C.lower(c)] or c end
+  end
+  for _, f in ipairs(folders) do                    -- a folder and a category of the same name are one
+    local k = C.lower(f.name)
+    spelled[k] = spelled[k] or f.name; f.name = spelled[k]
+  end
+  for _, p in ipairs(list) do
+    local t = { table.unpack(p.own) }
+    for k, f in ipairs(folders) do if put[p.uid] and put[p.uid][k] then t[#t+1] = f.name end end
+    p.cats = split(table.concat(t, "|"))
+    if #p.cats == 0 then p.cats = { C.OTHER } end
     p.kind = p.tag and p.tag:gsub("|", " ") or ""   -- an instrument is still found by typing "synth"
     p.search = C.lower(p.disp .. " " .. p.vendor .. " " .. table.concat(p.cats, " "))
     p.lname = C.lower(p.disp)
@@ -272,16 +402,18 @@ function C.write_view(list, target, state)
   local out = {}
   local function clean(s) return (tostring(s):gsub("[\t\r\n]", " ")) end
   local function opt(k, v) out[#out+1] = "O\t" .. k .. "\t" .. clean(v) end
-  local seen, inst, fx, all, missing = {}, {}, {}, {}, 0
+  local seen, offer, inst, fx, all, missing = {}, {}, {}, {}, {}, 0
   local off = C.cfg.catmode == 1 and C.hidden_cats() or {}
   for _, p in ipairs(list) do
+    for _, c in ipairs(p.own) do                   -- what a right-click offers: not the folders, REAPER keeps those
+      if c ~= C.INST and not offer[c] then offer[c] = true; all[#all+1] = c end
+    end
     for _, c in ipairs(p.cats) do
-      if c ~= C.INST and not seen[c] then seen[c] = 1; all[#all+1] = c end
-      if p.mem.hidden ~= 1 and seen[c] ~= 2 and not off[c] then seen[c] = 2; table.insert(c == C.INST and inst or fx, c) end
+      if p.mem.hidden ~= 1 and not seen[c] and not off[c] then seen[c] = true; table.insert(c == C.INST and inst or fx, c) end
     end
     if p.mem.hidden ~= 1 and not p.has and p.mem.status ~= "failed" and p.mem.status ~= "crashed" then missing = missing + 1 end
   end
-  if not seen[C.OTHER] then all[#all+1] = C.OTHER end
+  if not offer[C.OTHER] then all[#all+1] = C.OTHER end
   table.sort(fx, C.before); table.sort(all, C.before)
   for _, k in ipairs({ "thumb", "crop", "dim", "names", "blur" }) do opt(k, C.cfg[k]) end
   opt("missing", missing)
