@@ -37,7 +37,20 @@ On macOS allow REAPER in System Settings → Privacy & Security → Screen Recor
 - The **Picker** button next to Add and Remove in an FX window adds to that chain
 - Or let REAPER's own **Add** button open the picker: Settings → Plugin Picker in FX windows → Replace Add. Option+click (Alt or Ctrl on Windows and Linux) still opens REAPER's browser
 
-Categories are the ones REAPER has for your plugins. Instruments share one category, plugins without a category are under Other. Change them in REAPER's FX browser, or in the picker with a right-click.
+## Categories
+
+Categories are the ones REAPER has for your plugins. Instruments share one category, plugins without a category are under Other.
+
+- **Choose what to show**: Settings → Categories → Show → Only selected, then switch categories on and off. All still shows every plugin
+- **Manage categories**: Settings → Categories → Manage, or Extensions → Plugin Picker → Manage categories. Left the categories, in the middle the plugins of the selected one, right all plugins with a search field
+  - Drag plugins from the right into the middle, or onto any category. Drag them out of the middle to remove or move them
+  - Hold Cmd (Ctrl on Windows and Linux) or Shift to select several
+  - Right-click a category to rename or delete it, or to make a new one. Right-click plugins to add, move or remove them
+  - **Save** changes REAPER's own categories, so its FX browser shows them too. **Cancel** changes nothing
+
+The first version of REAPER's category file is kept as `Data/PluginPicker/reaper-fxtags-first.ini`, the one before the last save as `reaper-fxtags-backup.ini`.
+
+A right-click on a plugin in the picker changes its category there only.
 
 ## Stream Deck
 
@@ -50,11 +63,13 @@ To choose what is in a folder, set **Contents** of the category key to **My own 
 
 The first time you open a category, the Stream Deck app asks to install a profile. Allow it: that profile is the folder. Categories open on Stream Deck, Mini, XL, +, + XL and Neo. On Neo and other small devices, long categories are split into pages, favorites first.
 
-New plugins, pictures and categories reach the keys by themselves. REAPER has to be running to add a plugin.
+New plugins, pictures and categories reach the keys when you open the picker, Settings or Manage categories. REAPER has to be running to add a plugin.
 
 ## Settings
 
 Extensions → Plugin Picker → Settings. Previews, favorites and your category changes are kept in `Data/PluginPicker` inside the REAPER resource folder.
+
+The picker does not touch REAPER's plugin list while REAPER starts. The first opening after a start shows the list of the last session at once and updates it a moment later. On the very first run REAPER reads all plugins, which can take a while with a large collection.
 
 If a plugin takes REAPER down while it is being scanned, the next scan leaves it out and goes on.
 
@@ -63,6 +78,7 @@ If a plugin takes REAPER down while it is being scanned, the next scan leaves it
 | Path | What it is |
 | --- | --- |
 | `Extensions/PluginPicker/` | Lua scripts: plugin list, categories, inserting, settings, scan |
+| `Extensions/PluginPicker/ui.lua` | Look of the windows on macOS, Windows and Linux. `tools/icons.py` draws the icons |
 | `src/reaper_pluginpicker.cpp` | Extension: actions, menu, functions for the scripts |
 | `src/picker_view.mm` | The overlay on macOS (Core Animation) |
 | `src/picker_view_lice.cpp` | The overlay on Windows and Linux (LICE) |

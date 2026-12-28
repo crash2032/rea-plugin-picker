@@ -27,7 +27,9 @@ static void logf(const char *f, ...) { va_list a; va_start(a, f); vfprintf(g_log
 
 static const char *GetResourcePath() { return g_dir.c_str(); }
 static int AddRemoveReaScript(bool, int, const char *fn, bool) { logf("  script: %s (chain: '%s')", strrchr(fn, '/') ? strrchr(fn, '/') + 1 : fn, g_ext["chain"].c_str()); return 7000; }
-static void Main_OnCommand(int cmd, int) { g_runs++; if (cmd != 7000) g_hook(cmd, 0); }
+static HWND g_browser; static void makeBrowser();
+static int GetToggleCommandState(int cmd) { return cmd == 40271 ? g_browser && IsWindowVisible(g_browser) : -1; }
+static void Main_OnCommand(int cmd, int) { if (cmd == 40271) { if (!g_browser) makeBrowser(); ShowWindow(g_browser, IsWindowVisible(g_browser) ? SW_HIDE : SW_SHOW); return; } g_runs++; if (cmd != 7000) g_hook(cmd, 0); }
 static bool AddExtensionsMainMenu() { return true; }
 static void ShowConsoleMsg(const char *s) { logf("console: %s", s); }
 static const char *GetExtState(const char *, const char *k) { return g_ext[k].c_str(); }
@@ -39,7 +41,7 @@ static bool GetActionShortcutDesc(KbdSectionInfo *, int, int, char *d, int n) { 
 static KbdSectionInfo *SectionFromUniqueID(int) { static KbdSectionInfo s; return &s; }
 static void kbd_formatKeyName(ACCEL *a, char *s) { sprintf(s, "%s%s%s%c", a->fVirt & FCONTROL ? "Ctrl+" : "", a->fVirt & FALT ? "Alt+" : "", a->fVirt & FSHIFT ? "Shift+" : "", a->key); }
 #define F(x) if (!strcmp(n, #x)) return (void *)x;
-static void *GetFunc(const char *n) { F(GetResourcePath) F(AddRemoveReaScript) F(Main_OnCommand) F(AddExtensionsMainMenu) F(ShowConsoleMsg) F(GetExtState) F(SetExtState) F(EnumerateSubdirectories) F(file_exists) F(CountActionShortcuts) F(GetActionShortcutDesc) F(SectionFromUniqueID) F(kbd_formatKeyName) return NULL; }
+static void *GetFunc(const char *n) { F(GetResourcePath) F(AddRemoveReaScript) F(Main_OnCommand) F(GetToggleCommandState) F(AddExtensionsMainMenu) F(ShowConsoleMsg) F(GetExtState) F(SetExtState) F(EnumerateSubdirectories) F(file_exists) F(CountActionShortcuts) F(GetActionShortcutDesc) F(SectionFromUniqueID) F(kbd_formatKeyName) return NULL; }
 static int Register(const char *n, void *p)
 {
   if (!strncmp(n, "API_", 4)) g_api[n + 4] = p;
@@ -58,6 +60,20 @@ static str dbg(const str &c) { return ((const char *(*)(const char *))g_api["Plu
 static bool isOpen() { return !dbg("state").empty(); }
 
 static LRESULT WINAPI fxProc(HWND h, UINT m, WPARAM w, LPARAM l) { if (m == WM_COMMAND && LOWORD(w) == 1075) logf("  REAPER's own Add (from the button: %d)", l != 0); return DefWindowProc(h, m, w, l); }
+static LRESULT WINAPI browserProc(HWND h, UINT m, WPARAM w, LPARAM l) { if (m == WM_COMMAND && LOWORD(w) == 40235) logf("  the FX browser reads its categories again"); return DefWindowProc(h, m, w, l); }
+static void makeBrowser()                        // as REAPER's: a menu and a search field, OK, Cancel, a tree and a list
+{
+#ifdef _WIN32
+  WNDCLASSA c = {}; c.lpfnWndProc = browserProc; c.lpszClassName = "HostBrowser"; RegisterClassA(&c);
+  g_browser = CreateWindowA("HostBrowser", "Browse FX", WS_OVERLAPPEDWINDOW, 100, 100, 400, 300, g_main, NULL, NULL, NULL);
+  const char *k[] = { "COMBOBOX", "EDIT", "BUTTON", "BUTTON", "SysTreeView32", "SysListView32" }; const int id[] = { 1139, 1138, 1, 2, 1140, 1141 };
+  for (int i = 0; i < 6; i++) CreateWindowA(k[i], "", WS_CHILD | WS_VISIBLE, 5, 5 + i * 30, 80, 25, g_browser, (HMENU)(INT_PTR)id[i], NULL, NULL);
+#else
+  g_browser = CreateDialogParam(NULL, (const char *)(INT_PTR)0x400001, g_main, (DLGPROC)browserProc, 0); SetWindowText(g_browser, "Browse FX");
+  SWELL_MakeSetCurParms(1, 1, 0, 0, g_browser, false, false); SWELL_MakeCombo(1139, 5, 5, 80, 25, 0); SWELL_MakeEditField(1138, 5, 35, 80, 25, 0); SWELL_MakeButton(0, "OK", 1, 5, 65, 80, 25, 0); SWELL_MakeButton(0, "Cancel", 2, 5, 95, 80, 25, 0);
+  SWELL_MakeControl("", 1140, "SysTreeView32", 0, 5, 125, 80, 25, 0); SWELL_MakeControl("", 1141, "SysListView32", LVS_REPORT, 5, 155, 80, 25, 0); SWELL_MakeSetCurParms(1, 1, 0, 0, NULL, false, false);
+#endif
+}
 static LRESULT WINAPI mainProc(HWND h, UINT m, WPARAM w, LPARAM l)
 {
   if (m == WM_PAINT) {                           // something like an arrange window
@@ -183,6 +199,10 @@ static void scenario()
     send(WM_KEYDOWN, 'P', FVIRTKEY | FCONTROL);
 #endif
     logf("Ctrl+P in the open picker: %d, query: %s", g_runs - before, dbg("state").c_str()); });
+  at(.4, [] { auto reload = (bool (*)())g_api["PluginPicker_ReloadCategories"]; auto exists = (bool (*)(const char *))g_api["PluginPicker_Exists"];
+    for (int i = 0; i < 2; i++) { const int ok = reload(); logf("categories, browser hidden: %d, left open: %d", ok, GetToggleCommandState(40271)); }
+    Main_OnCommand(40271, 0); { const int ok = reload(); logf("categories, browser open: %d, left open: %d", ok, GetToggleCommandState(40271)); } Main_OnCommand(40271, 0);
+    logf("exists: file %d, folder %d, missing %d, missing folder %d, empty %d", exists(g_view.c_str()), exists(g_out.c_str()), exists((g_out + "/nothing.dll").c_str()), exists((g_out + "/no/nothing.dll").c_str()), exists("")); });
   at(.4, [] { logf("END"); g_quit = true; });
 }
 

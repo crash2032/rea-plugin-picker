@@ -19,6 +19,7 @@ C.defaults = {
   dim = 72,          -- how dark the editor gets, percent
   names = 0,         -- plugin names under the thumbnails
   crop = C.os == "mac" and 54 or 27,        -- points cut from the top of a captured window (on macOS it includes the title bar)
+  catmode = 0,                              -- categories to show in the picker: 0 all, 1 without the ones switched off
   notrack = 0,                              -- click with no track selected: 0 does nothing, 1 adds a new track
   fxbutton = 1,                             -- FX windows: 0 no button, 1 a Picker button after Remove, 2 the Add button opens the picker
   closeadd = 1, openfx = 1, blur = 1, autocap = 1,
@@ -33,6 +34,18 @@ function C.set(k, v)
   r.SetExtState("PluginPicker", k, tostring(v), true)
 end
 C.load_cfg()
+-- Categories switched off in Settings. Stored this way round, so a new category in REAPER shows up by itself.
+function C.hidden_cats()
+  local t = {}
+  for c in r.GetExtState("PluginPicker", "cathide"):gmatch("[^|]+") do t[c] = true end
+  return t
+end
+function C.set_hidden_cats(t)
+  local l = {}
+  for c in pairs(t) do l[#l+1] = c end
+  table.sort(l)
+  r.SetExtState("PluginPicker", "cathide", table.concat(l, "|"), true)
+end
 
 ---------------------------------------------------------------- helpers
 local CYR = { "а","б","в","г","д","е","ж","з","и","й","к","л","м","н","о","п","р","с","т","у","ф","х","ц","ч","ш","щ","ь","ю","я","є","і","ї","ґ","э","ы","ъ","ё" }
@@ -88,10 +101,6 @@ local function read_tags()
   return cat, dev
 end
 
--- Names a plugin brings along (the VST3 standard ones). REAPER files it under them by itself, so they say little.
-local GENERIC = { ["EQ"]=true, ["Distortion"]=true, ["Delay"]=true, ["Reverb"]=true, ["Modulation"]=true, ["Filter"]=true, ["Mastering"]=true,
-  ["Channel Strip"]=true, ["Stereo"]=true, ["Spatial"]=true, ["Synth"]=true, ["Instrument"]=true, ["Other"]=true }
-local function split(s) local t = {}; for c in s:gmatch("[^|]+") do t[#t+1] = c end; return t end
 
 ---------------------------------------------------------------- per-plugin memory
 C.db = {}
@@ -146,18 +155,27 @@ end
 
 -- REAPER keeps listing plugins from its cache after their files are deleted, so the file itself is checked.
 -- VST3 and CLAP plugins are folders on macOS; opening one for reading works for files and folders alike.
+-- The extension asks the system about the file without opening it: on Windows opening a plugin for the first time
+-- makes the virus scanner read all of it, which adds up to minutes with a big collection.
 local function on_disk(p)
   if p.fmt == "au" or p.fmt == "js" then return true end
   local path = p.ident:gsub("[<{][^/\\]*$", "")
   if not (path:match("^/") or path:match("^%a:[/\\]")) then return true end      -- no full path: nothing to check
+  if r.PluginPicker_Exists then return r.PluginPicker_Exists(path) end
   local f, _, code = io.open(path, "r")
   if f then f:close(); return true end
   return C.os == "win" and code ~= 2 and code ~= 3 -- Windows refuses to open folders, which is not the same as "not found"
 end
 
+-- The name under which REAPER files a plugin in reaper-fxtags.ini: the file name, for AU "Maker: Name".
+local function tagname(p) return p.fmt == "au" and p.ident or (p.ident:gsub("^.*[/\\]", "")) end
+local function tagnames(p)                         -- as listed, and without the id that REAPER adds to some file names
+  local n = tagname(p)
+  return n, (n:gsub("{.*$", ""))
+end
 local function tag_of(p, tags)
-  local base = p.ident:gsub("^.*[/\\]", "")
-  return tags[filekey(base)] or tags[filekey((base:gsub("{.*$", "")))]
+  local a, b = tagnames(p)
+  return tags[filekey(a)] or tags[filekey(b)]
 end
 local function categorize(p)
   local m = C.db[p.uid]
@@ -180,35 +198,49 @@ local function channels(name)
   end
 end
 
-function C.load_list()
-  C.load_db()
+-- Has REAPER built its plugin list since it was started? The first look at it takes REAPER a while.
+function C.cold() return r.GetExtState("PluginPicker", "listed") ~= "1" end
+
+-- Every plugin REAPER lists that passes the test, with its category in REAPER and the key of its group:
+-- formats of one plugin, and its mono and stereo versions, belong together.
+local function collect(wanted)
   local tags, devs = read_tags()
-  local cfg, byuid, list, found, plain = C.cfg, {}, {}, {}, {}
+  local found, plain = {}, {}
   local i = 0
   while true do
     local ok, name, ident = r.EnumInstalledFX(i)
     if not ok then break end
     i = i + 1
     local p = C.parse(name, ident or "")
-    if p and cfg[p.fmt] == 1 then
-      if p.vendor == "" then p.vendor = devs[filekey((p.ident:gsub("^.*[/\\]", "")))] or "" end
-      local stock = p.vendor == "Cockos" or p.vendor == "Apple" or (p.fmt == "js" and p.vendor == "")
-      if (not stock or cfg.stock == 1) and on_disk(p) then
+    if p then
+      if p.vendor == "" then p.vendor = devs[filekey((tagname(p)))] or "" end
+      p.stock = p.vendor == "Cockos" or p.vendor == "Apple" or (p.fmt == "js" and p.vendor == "")
+      if wanted(p) and on_disk(p) then
         p.tag = tag_of(p, tags)
         p.key = C.san(p.disp) .. "__" .. C.san(p.vendor)
         found[#found+1] = p; plain[p.key] = true
       end
     end
   end
+  r.SetExtState("PluginPicker", "listed", "1", false)
   for _, p in ipairs(found) do
     p.uid, p.width = p.key, 2
     local b, width
-    if cfg.mono == 1 then b, width = channels(p.disp) end
+    if C.cfg.mono == 1 then b, width = channels(p.disp) end
     if b then
       local key = C.san(b) .. "__" .. C.san(p.vendor)
       -- next to a plain "Name", only "Name Mono" is a copy of it
       if not plain[key] or width == 1 then p.uid, p.width, p.disp = key, width, b end
     end
+  end
+  return found
+end
+
+function C.load_list()
+  C.load_db()
+  local cfg, byuid, list = C.cfg, {}, {}
+  local found = collect(function(p) return cfg[p.fmt] == 1 and (not p.stock or cfg.stock == 1) end)
+  for _, p in ipairs(found) do
     local o = byuid[p.uid]
     if not o then
       list[#list+1] = p; p.pos = #list; byuid[p.uid] = p
@@ -241,10 +273,11 @@ function C.write_view(list, target, state)
   local function clean(s) return (tostring(s):gsub("[\t\r\n]", " ")) end
   local function opt(k, v) out[#out+1] = "O\t" .. k .. "\t" .. clean(v) end
   local seen, inst, fx, all, missing = {}, {}, {}, {}, 0
+  local off = C.cfg.catmode == 1 and C.hidden_cats() or {}
   for _, p in ipairs(list) do
     for _, c in ipairs(p.cats) do
       if c ~= C.INST and not seen[c] then seen[c] = 1; all[#all+1] = c end
-      if p.mem.hidden ~= 1 and seen[c] ~= 2 then seen[c] = 2; table.insert(c == C.INST and inst or fx, c) end
+      if p.mem.hidden ~= 1 and seen[c] ~= 2 and not off[c] then seen[c] = 2; table.insert(c == C.INST and inst or fx, c) end
     end
     if p.mem.hidden ~= 1 and not p.has and p.mem.status ~= "failed" and p.mem.status ~= "crashed" then missing = missing + 1 end
   end
@@ -272,6 +305,124 @@ function C.write_view(list, target, state)
       m.w or 0, m.h or 0, m.ver or 0, m.fav or 0, m.hidden or 0, m.uses or 0, m.last or 0, p.small, p.big, clean(p.kind) }, "\t")
   end
   return C.write(C.VIEW, table.concat(out, "\n") .. "\n")
+end
+
+-- The list of the last session with today's settings, to have something on screen while REAPER reads its plugins.
+function C.write_old_view(target, state)
+  local old = C.read(C.VIEW) or ""
+  C.write_view({}, target, state)
+  local head, rest = {}, {}
+  for l in C.read(C.VIEW):gmatch("[^\n]+") do if l:sub(1, 1) == "O" then head[#head+1] = l end end
+  for l in old:gmatch("[^\n]+") do if l:sub(1, 1) ~= "O" then rest[#rest+1] = l end end
+  if #rest == 0 then return false end
+  C.write(C.VIEW, table.concat(head, "\n") .. "\n" .. table.concat(rest, "\n") .. "\n")
+  return true
+end
+
+---------------------------------------------------------------- REAPER's own categories (reaper-fxtags.ini)
+C.TAGS = C.res .. "/reaper-fxtags.ini"
+-- Every installed plugin, one entry for all of its formats: { name, vendor, uid, fmts, cats, members }
+function C.catalogue()
+  C.load_db()
+  local by, out = {}, {}
+  for _, p in ipairs(collect(function() return true end)) do
+    local g = by[p.uid]
+    if not g then
+      g = { name = p.disp, vendor = p.vendor, uid = p.uid, inst = p.inst, members = {}, rank = 99, wide = 0 }
+      by[p.uid] = g; out[#out+1] = g
+    end
+    g.members[#g.members+1] = p
+    local rank = p.tag and FMT_RANK[p.fmt] or 50
+    if rank < g.rank or rank == g.rank and p.width > g.wide then g.rank, g.wide, g.tag = rank, p.width, p.tag end
+  end
+  for _, g in ipairs(out) do
+    g.cats = split(g.tag or "")
+    g.lname = C.lower(g.name)
+    g.search = C.lower(g.name .. " " .. g.vendor)
+  end
+  table.sort(out, function(a, b) if a.lname ~= b.lname then return a.lname < b.lname end; return a.uid < b.uid end)
+  return out
+end
+
+-- Names as REAPER wrote them into its plugin caches: it replaces some characters of a file name there.
+local function cached_names()
+  local t, i = {}, 0
+  r.EnumerateFiles(C.res, -1)
+  while true do
+    local n = r.EnumerateFiles(C.res, i)
+    if not n then return t end
+    if n:match("^reaper%-vstplugins.*%.ini$") then
+      for line in (C.read(C.res .. "/" .. n) or ""):gmatch("[^\r\n]+") do
+        local k = line:match("^([^%[=][^=]*)=")
+        if k then t[filekey(k)] = k end
+      end
+    end
+    i = i + 1
+  end
+end
+
+-- Writes categories into REAPER's file. groups: entries of C.catalogue() with new cats.
+-- ops: { old, new or false }, renamed and deleted categories, for plugins that are not installed at the moment.
+-- Everything else in the file stays as it is. Returns true, or nil and a message.
+function C.save_tags(groups, ops)
+  local old = C.read(C.TAGS) or ""
+  local nl = old:find("\r\n", 1, true) and "\r\n" or "\n"
+  if old ~= "" then
+    local first = C.data .. "/reaper-fxtags-first.ini"
+    if not C.exists(first) then C.write(first, old) end
+    if not C.write(C.data .. "/reaper-fxtags-backup.ini", old) then return nil, "Could not write a backup. Nothing was changed." end
+  end
+  local names, want, order = cached_names(), {}, {}
+  for _, g in ipairs(groups) do
+    local v = table.concat(g.cats, "|")
+    for _, p in ipairs(g.members) do
+      local a, b = tagnames(p)
+      local w = { a = filekey(a), b = filekey(b), v = v }
+      w.key = names[w.a] or names[w.b] or (p.fmt:match("^vst") and (b:gsub("[^%w%._<\128-\255]", "_")) or b)
+      order[#order+1] = w; want[w.a] = w; want[w.b] = want[w.b] or w
+    end
+  end
+  local function other(v)
+    local t, seen = split(v), {}
+    for _, op in ipairs(ops or {}) do
+      local n = {}
+      for _, c in ipairs(t) do if c ~= op[1] then n[#n+1] = c elseif op[2] then n[#n+1] = op[2] end end
+      t = n
+    end
+    local n = {}
+    for _, c in ipairs(t) do if not seen[c] then seen[c] = true; n[#n+1] = c end end
+    return table.concat(n, "|")
+  end
+  local out, sec, at = {}, nil, nil
+  for line in (old:gsub("\r\n", "\n") .. (old == "" and "" or "\n")):gmatch("([^\n]*)\n") do
+    local s = line:match("^%[(.-)%]")
+    if s then sec = s end
+    if sec == "category" and not s then
+      local k, v = line:match("^(.*)=(.-)$")
+      if k then
+        local w = want[filekey(k)]
+        if w then w.done = true; line = k .. "=" .. w.v
+        elseif ops and #ops > 0 then line = k .. "=" .. other(v) end
+      end
+    end
+    out[#out+1] = line
+    if sec == "category" and line ~= "" then at = #out end
+  end
+  while out[#out] == "" do out[#out] = nil end
+  if not at then table.insert(out, 1, "[category]"); at = 1 end
+  local new, had = {}, {}
+  for _, w in ipairs(order) do
+    if not w.done and w.v ~= "" and not had[w.key] then had[w.key] = true; new[#new+1] = w.key .. "=" .. w.v end
+  end
+  table.move(out, at + 1, #out, at + 1 + #new)
+  table.move(new, 1, #new, at + 1, out)
+  if not C.write(C.TAGS, table.concat(out, nl) .. nl) then return nil, "REAPER's file reaper-fxtags.ini could not be written." end
+  for _, g in ipairs(groups) do                    -- a category set in the picker alone would hide the new one
+    for _, u in ipairs({ g.uid, g.members[1].key }) do if C.db[u] then C.db[u].ucat = nil end end
+    for _, p in ipairs(g.members) do if C.db[p.key] then C.db[p.key].ucat = nil end end
+  end
+  C.save_db()
+  return true
 end
 
 ---------------------------------------------------------------- Stream Deck
@@ -477,85 +628,6 @@ function C.run(script)
   if cmd ~= 0 then r.Main_OnCommand(cmd, 0) end
 end
 
----------------------------------------------------------------- drawing kit
-local G = {}
-C.G = G
-G.S = 1
-G.font = C.os == "mac" and "Helvetica Neue" or C.os == "win" and "Segoe UI" or "Arial"
-function G.setup()
-  G.S = (gfx.ext_retina and gfx.ext_retina > 1) and gfx.ext_retina or 1
-  -- macOS counts windows in points. Windows and Linux count pixels, so the window has to grow with the display scale
-  local o = G.opened
-  if o and C.os ~= "mac" then
-    local vx, vy, vw, vh = G.viewport()
-    G.S = math.max(1, math.min(G.S, (vw - 20) / o.w, (vh - 60) / o.h))
-    if not o.done and G.S > 1 then
-      local w, h = math.floor(o.w * G.S + .5), math.floor(o.h * G.S + .5)
-      gfx.init("", w, h, 0, o.x or math.floor(vx + (vw - w)/2), o.y or math.floor(vy + (vh - h)/2))
-    end
-    o.done = true
-  end
-  local function f(i, sz, fl) gfx.setfont(i, G.font, math.floor(sz * G.S + .5), fl and string.byte(fl) or 0) end
-  f(1, 12); f(2, 13, "b"); f(3, 11); f(4, 17); f(5, 20, "b"); f(6, 15, "b"); f(7, 30, "b"); f(8, 16); f(9, 25); f(10, 14)
-end
-function G.col(c, a, k) k = k or 1; gfx.set(c[1]*k, c[2]*k, c[3]*k, a or 1, 0) end
-function G.gray(v, a) gfx.set(v, v, v*1.04, a or 1, 0) end
-function G.rrect(x, y, w, h, rad)
-  x, y, w, h, rad = math.floor(x), math.floor(y), math.floor(w), math.floor(h), math.floor(rad)
-  if rad < 2 or w < 2*rad or h < 2*rad then gfx.rect(x, y, w, h, 1) return end
-  -- opaque only: the pieces overlap
-  gfx.rect(x + rad, y, w - 2*rad, h, 1)
-  gfx.rect(x, y + rad, rad, h - 2*rad, 1)
-  gfx.rect(x + w - rad, y + rad, rad, h - 2*rad, 1)
-  gfx.circle(x + rad, y + rad, rad, 1, 1)
-  gfx.circle(x + w - rad - 1, y + rad, rad, 1, 1)
-  gfx.circle(x + rad, y + h - rad - 1, rad, 1, 1)
-  gfx.circle(x + w - rad - 1, y + h - rad - 1, rad, 1, 1)
-end
-local fitc = {}
-function G.fit(font, s, w)
-  gfx.setfont(font)
-  local key = font .. "|" .. math.floor(w) .. "|" .. s
-  if fitc[key] then return fitc[key] end
-  local out = s
-  if gfx.measurestr(s) > w then
-    local cut = {}
-    for ch in s:gmatch("[%z\1-\127\194-\244][\128-\191]*") do cut[#cut+1] = ch end
-    local n = #cut
-    while n > 0 do
-      n = n - 1
-      out = table.concat(cut, "", 1, n):gsub("%s+$", "") .. "…"
-      if gfx.measurestr(out) <= w then break end
-    end
-  end
-  fitc[key] = out
-  return out
-end
--- flags: 1 centre, 2 right, 4 vertical centre
-function G.text(font, s, x, y, w, h, flags)
-  s = G.fit(font, s, w)
-  gfx.x, gfx.y = math.floor(x), math.floor(y)
-  gfx.drawstr(s, flags or 0, math.floor(x + w), math.floor(y + h))
-end
-function G.viewport()
-  local mx, my = r.GetMousePosition()
-  local l, t, rr, b = r.my_getViewport(0, 0, 0, 0, mx, my, mx + 1, my + 1, true)
-  if t > b then t, b = b, t end
-  return l, t, rr - l, b - t
-end
-function G.open(title, w, h)
-  local vx, vy, vw, vh = G.viewport()
-  if vw < 200 then vx, vy, vw, vh = 0, 0, 1440, 900 end
-  w, h = math.min(w, vw - 20), math.min(h, vh - 60)
-  gfx.ext_retina = 1
-  G.opened = { w = w, h = h }
-  gfx.init(title, w, h, 0, math.floor(vx + (vw - w)/2), math.floor(vy + (vh - h)/2))
-end
-function G.move(x, y)
-  local o = G.opened
-  o.x, o.y = x, y
-  gfx.init("", o.w, o.h, 0, x, y)
-end
-C.BG = .115
+function C.ui() C.G = C.G or dofile(C.dir .. "ui.lua")(C); return C.G end
 
 return C

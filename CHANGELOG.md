@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.4.0
+
+- REAPER starts without waiting for Plugin Picker: the plugin list is read when the picker is opened, not at the start. The picker shows the last list at once and updates it
+- Windows: checking the plugin files no longer opens them, which made virus scanners read every plugin on the first run
+- Manage categories: put plugins into REAPER's own categories by dragging, rename, add and delete categories. Applies to all of REAPER
+- Settings → Categories: choose which categories the picker and Stream Deck show
+- Settings, Scan and Manage categories look like the settings of macOS, Windows or Linux
+
 ## 1.3.0
 
 - Windows, Linux: drawing is about three times faster, more on computers with many cores. Opening, scrolling and category changes are smoother, above all in large windows

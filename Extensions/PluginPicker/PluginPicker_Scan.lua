@@ -2,7 +2,8 @@
 -- Plugin Picker: load every plugin once, take its picture
 local dir = debug.getinfo(1, "S").source:match("^@(.*[/\\])")
 local C = dofile(dir .. "core.lua")
-local G, r, cfg = C.G, reaper, C.cfg
+local U, r, cfg = C.ui(), reaper, C.cfg
+local T = U.T
 if r.set_action_options then r.set_action_options(1) end
 os.remove(C.data .. "/scanning.txt")                -- up to 1.0.2 a script error left it behind, which looked like a crash
 local JOURNAL = C.data .. "/scan-now.txt"           -- the plugin being loaded right now
@@ -36,11 +37,10 @@ for _, p in ipairs(list) do
   elseif p.mem.hidden ~= 1 and p.mem.status ~= "crashed" and (all or rest and rest[p.uid] or (not p.has and p.mem.status ~= "failed")) then queue[#queue+1] = p end
 end
 
-local S, state, pos = 1, "ready", 0
+local state, pos = "ready", 0
 local proj, home, track, step, cur, fx, t0, timer
 local ok_n, fail, lastimg = 0, {}, nil
 local started, want_shot, shown
-local mouse_was = false
 
 local function finish_project()
   if proj and r.ValidatePtr(proj, "ReaProject*") then
@@ -132,117 +132,104 @@ local function work()
 end
 
 ---------------------------------------------------------------- window
-local function btn(label, x, y, w, h, strong)
-  local on = gfx.mouse_x >= x and gfx.mouse_x < x + w and gfx.mouse_y >= y and gfx.mouse_y < y + h
-  G.gray(strong and (on and .46 or .38) or (on and .3 or .22)); G.rrect(x, y, w, h, 5*S)
-  G.gray(1); G.text(2, label, x + 6*S, y, w - 12*S, h, 5)
-  return on and mouse_was and gfx.mouse_cap & 1 == 0
-end
+local PAD = 20
+local function title(s) U.text(U.BIG, s, PAD, 16, U.W - 2*PAD, 30, 4, T.text) end
 local function lines(t, y)
-  for _, s in ipairs(t) do G.text(1, s, 20*S, y, gfx.w - 40*S, 19*S, 0); y = y + 19*S end
+  for _, s in ipairs(t) do y = s == "" and y + 9 or U.para(U.BODY, s, PAD, y, U.W - 2*PAD, T.dim) end
   return y
 end
+local function buttons(left, right, plain)         -- returns which one was pressed
+  local y = U.H - T.btnh - 16
+  local hit
+  local lw = U.button_w(left)
+  local rw = right and U.button_w(right) or 0
+  local lx = U.W - PAD - (right and rw + 8 or 0) - lw
+  local rx = U.W - PAD - rw
+  if C.os == "win" and right then lx, rx = U.W - PAD - lw, U.W - PAD - lw - 8 - rw end      -- Windows has the main button on the left
+  if U.button(left, lx, y, lw) then hit = 1 end
+  if right and U.button(right, rx, y, rw, not plain) then hit = 2 end
+  return hit
+end
+local function picture(p, file, top)
+  if shown ~= p then gfx.loadimg(1, p[file]); shown = p end
+  local iw, ih = gfx.getimgdim(1)
+  if iw <= 0 then return end
+  local w, h = U.W - 2*PAD, U.H - T.btnh - 32 - top
+  local k = math.min(w / iw, h / ih)
+  gfx.set(1, 1, 1, 1, 0)
+  gfx.blit(1, 1, 0, 0, 0, iw, ih, (U.W - iw*k) / 2 * U.S, (top + (h - ih*k) / 2) * U.S, iw*k*U.S, ih*k*U.S)
+end
 local function draw()
-  local W, H = gfx.w, gfx.h
-  G.gray(C.BG); gfx.rect(0, 0, W, H, 1)
-  local by, bh = H - 48*S, 32*S
-  G.gray(1)
+  local W = U.W
   if state == "ready" then
-    G.text(5, #queue == 0 and "All previews are captured" or "Plugins without a preview: " .. #queue, 20*S, 16*S, W - 40*S, 30*S, 4)
-    G.gray(.75)
-    if crashed then
-      gfx.set(.95, .55, .28, 1, 0)
-      G.text(1, "REAPER closed last time while loading " .. crashed .. ". It is skipped now.", 20*S, 204*S, W - 40*S, 20*S, 4)
-      G.text(1, "Right-click it in the picker and choose Update Preview to try it again.", 20*S, 223*S, W - 40*S, 20*S, 4)
-      G.gray(.75)
-    end
+    title(#queue == 0 and "All previews are captured" or "Plugins without a preview: " .. #queue)
+    local y = 56
     if #queue > 0 then
-      lines({ "Each plugin opens in turn in a separate temporary project tab.",
-        "Its window is captured, then it closes.",
-        "About " .. math.max(1, math.ceil(#queue * (cfg.delay/10 + 3) / 60)) .. " min. Your project is not changed, but save it first.",
-        "",
-        "If a plugin asks for activation, dismiss it and the scan continues.",
-        "You can stop any time. The next scan resumes where this one ended." }, 56*S)
-      if btn("Start", W - 150*S, by, 130*S, bh, true) then begin() end
+      y = lines({ "Each plugin opens in turn in a separate temporary project tab. Its window is captured, then it closes.",
+        "", "About " .. math.max(1, math.ceil(#queue * (cfg.delay/10 + 3) / 60)) .. " min. Your project is not changed, but save it first.",
+        "", "If a plugin asks for activation, dismiss it and the scan continues. You can stop any time, the next scan resumes where this one ended." }, y)
     end
-    if btn("Close", 20*S, by, 110*S, bh) then return false end
+    if crashed then
+      U.para(U.BODY, "REAPER closed last time while loading " .. crashed .. ". It is skipped now. Right-click it in the picker and choose Update Preview to try it again.", PAD, y + 14, W - 2*PAD, T.text)
+    end
+    local b = buttons("Close", #queue > 0 and "Start" or nil)
+    if b == 1 then return false elseif b == 2 then begin() end
   elseif state == "run" and manual then
     local q = queue[1]
-    G.text(5, q.disp, 20*S, 16*S, W - 40*S, 30*S, 4)
-    G.gray(.75); G.text(1, step == "settle" and note or step == "shot" and "Capturing..." or "Loading...", 20*S, 46*S, W - 40*S, 20*S, 4)
+    title(q.disp)
+    U.text(U.BODY, step == "settle" and note or step == "shot" and "Capturing..." or "Loading...", PAD, 46, W - 2*PAD, 20, 4, T.dim)
     if not lastimg and q.has then lastimg = q end
-    if lastimg then
-      if shown ~= lastimg then gfx.loadimg(1, lastimg.big); shown = lastimg end
-      local iw, ih = gfx.getimgdim(1)
-      if iw > 0 then
-        local k = math.min((W - 40*S) / iw, (by - 90*S) / ih)
-        gfx.set(1, 1, 1, 1, 0); gfx.blit(1, 1, 0, 0, 0, iw, ih, (W - iw*k) / 2, 78*S, iw*k, ih*k)
-      end
-    end
-    if step == "settle" and btn("Capture", W - 150*S, by, 130*S, bh, true) then want_shot = true end
-    if btn("Done", 20*S, by, 110*S, bh) then
+    if lastimg then picture(lastimg, "big", 76) end
+    local b = buttons("Done", step == "settle" and "Capture" or nil)
+    if b == 2 then want_shot = true end
+    if b == 1 then
       drop_fx(); finish_project(); state = "stopped"
       C.run("PluginPicker.lua")
       return false
     end
   elseif state == "loadfail" then
-    G.text(5, "Could not open " .. queue[1].disp, 20*S, 16*S, W - 40*S, 30*S, 4)
-    if btn("Close", 20*S, by, 110*S, bh) then return false end
+    title("Could not open " .. queue[1].disp)
+    if buttons("Close") then return false end
   elseif state == "run" then
     local n = math.min(math.max(pos, 1), #queue)
-    G.text(5, cur and cur.disp or "Preparing…", 20*S, 16*S, W - 40*S, 30*S, 4)
-    G.gray(.65)
+    title(cur and cur.disp or "Preparing…")
     local left = ""
     if pos > 3 then left = "   ·   about " .. math.max(1, math.ceil((r.time_precise() - started) / (pos - 1) * (#queue - pos + 1) / 60)) .. " min left" end
-    G.text(1, n .. " of " .. #queue .. left .. (#fail > 0 and "   ·   skipped: " .. #fail or ""), 20*S, 46*S, W - 40*S, 20*S, 4)
-    G.gray(.2); gfx.rect(20*S, 74*S, W - 40*S, 6*S, 1)
-    gfx.set(.95, .48, .2, 1, 0); gfx.rect(20*S, 74*S, (W - 40*S) * (pos - 1) / #queue, 6*S, 1)
-    if lastimg then
-      if shown ~= lastimg then gfx.loadimg(1, lastimg.small); shown = lastimg end
-      local iw, ih = gfx.getimgdim(1)
-      if iw > 0 then
-        local k = math.min((W - 40*S) / iw, (by - 100*S) / ih)
-        gfx.set(1, 1, 1, 1, 0); gfx.blit(1, 1, 0, 0, 0, iw, ih, (W - iw*k) / 2, 90*S, iw*k, ih*k)
-      end
-    end
-    if btn("Stop", W - 150*S, by, 130*S, bh) then drop_fx(); finish_project(); state = "stopped" end
+    U.text(U.BODY, n .. " of " .. #queue .. left .. (#fail > 0 and "   ·   skipped: " .. #fail or ""), PAD, 46, W - 2*PAD, 20, 4, T.dim)
+    U.color(T.btn); U.rrect(PAD, 74, W - 2*PAD, 6, 3)
+    if pos > 1 then U.color(T.accent); U.rrect(PAD, 74, math.max(6, (W - 2*PAD) * (pos - 1) / #queue), 6, 3) end
+    if lastimg then picture(lastimg, "small", 92) end
+    if buttons("Stop") then drop_fx(); finish_project(); state = "stopped" end
   elseif state == "scripterror" then
-    G.text(5, "The scan stopped because of an error", 20*S, 16*S, W - 40*S, 30*S, 4)
-    G.gray(.75)
-    lines({ "Previews captured: " .. ok_n, "", "The details are in the REAPER console. Please report them:", "github.com/crash2032/rea-plugin-picker/issues" }, 56*S)
-    if btn("Close", 20*S, by, 110*S, bh) then return false end
+    title("The scan stopped because of an error")
+    lines({ "Previews captured: " .. ok_n, "", "The details are in the REAPER console. Please report them:", "github.com/crash2032/rea-plugin-picker/issues" }, 56)
+    if buttons("Close") then return false end
   elseif state == "noperm" then
-    G.text(5, "macOS is blocking window capture", 20*S, 16*S, W - 40*S, 30*S, 4)
-    G.gray(.75)
-    lines({ "Open System Settings → Privacy & Security → Screen Recording,", "turn on REAPER, restart REAPER, then run the scan again.",
-      "", "Without it the picker still works, with plain cards for previews." }, 56*S)
-    if btn("Open System Settings", W - 220*S, by, 200*S, bh, true) then
-      r.ExecProcess("/usr/bin/open 'x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture'", -1)
-    end
-    if btn("Close", 20*S, by, 110*S, bh) then return false end
+    title("macOS is blocking window capture")
+    lines({ "Open System Settings → Privacy & Security → Screen Recording, turn on REAPER, restart REAPER, then run the scan again.",
+      "", "Without it the picker still works, with plain cards for previews." }, 56)
+    local b = buttons("Close", "Open System Settings")
+    if b == 2 then r.ExecProcess("/usr/bin/open 'x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture'", -1) end
+    if b == 1 then return false end
   else
-    G.text(5, state == "done" and "Done" or state == "error" and "Could not open a temporary tab" or "Stopped", 20*S, 16*S, W - 40*S, 30*S, 4)
-    G.gray(.75)
+    title(state == "done" and "Done" or state == "error" and "Could not open a temporary tab" or "Stopped")
     local t = { "Previews captured: " .. ok_n }
     if #fail > 0 then
       t[#t+1] = "Skipped: " .. #fail .. ". You can retry them from Settings."
-      for i = 1, math.min(#fail, 8) do t[#t+1] = "   " .. fail[i].p.disp .. ": " .. fail[i].why end
+      for i = 1, math.min(#fail, 8) do t[#t+1] = fail[i].p.disp .. ": " .. fail[i].why end
     end
-    lines(t, 56*S)
-    if btn("Open picker", W - 190*S, by, 170*S, bh, true) then C.run("PluginPicker.lua"); return false end
-    if btn("Close", 20*S, by, 110*S, bh) then return false end
+    lines(t, 56)
+    local b = buttons("Close", "Open picker")
+    if b == 2 then C.run("PluginPicker.lua") end
+    if b then return false end
   end
   return true
 end
 
-local lw
 local function loop()
-  local ch = gfx.getchar()
-  if ch == -1 or (ch == 27 and state ~= "run") then return end
-  if gfx.w ~= lw then lw = gfx.w; G.setup(); S = G.S end
+  if not U.frame() or U.key == 27 and state ~= "run" then return end
   if not draw() then return end
-  gfx.update()
-  mouse_was = gfx.mouse_cap & 1 == 1
+  U.done()
   if state == "run" then
     local ok, err = xpcall(work, debug.traceback)
     if not ok then                                 -- a mistake in this script, not a crash of the plugin
@@ -259,12 +246,12 @@ r.atexit(function()
   C.save_db()
   if ok_n > 0 then C.write_view(list, "") end      -- new pictures for Stream Deck
 end)
-G.open(manual and "Plugin Picker: Update preview" or "Plugin Picker: Scan", 520, 420)
+U.open(manual and "Plugin Picker: Update preview" or "Plugin Picker: Scan", 520, 420)
 if manual then
   if not queue[1] then gfx.quit() return end
   -- keep to a corner, clear of the plugin window
-  local vx, vy, vw, vh = G.viewport()
-  G.move(vx + 10, vy + 40)
+  local vx, vy, vw, vh = U.viewport()
+  U.move(vx + 10, vy + 40)
   begin()
 end
 loop()

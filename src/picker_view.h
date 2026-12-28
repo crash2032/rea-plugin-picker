@@ -13,6 +13,7 @@ const char *PPViewDebug(const char *command);    // used by the tests
 void PPViewInit(void *mainWindow);
 
 const char *PPCapture(void *hwnd, const char *big, const char *small);     // Windows, Linux: picture of a plugin window; "ok width height" or an error word
+void *PPFindBrowser();                           // REAPER's FX browser window, open or hidden; 0 when it has not been used yet
 double PPViewScale();
 void PPViewQuit();
 #ifndef __APPLE__

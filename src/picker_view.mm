@@ -1194,6 +1194,21 @@ static void eachChain(NSView *v, int depth, void (^f)(NSView *chain, NSButton *a
   if (add && rem) { f(v, add, rem); return; }
   for (NSView *c in v.subviews.copy) if (isSwell(c, "hwnd")) eachChain(c, depth + 1, f);
 }
+// The FX browser: search field, its menu, a tree and a list. Also found while hidden or docked.
+static NSView *browserIn(NSView *v, int depth)
+{
+  if (!v || depth > 6 || !isSwell(v, "hwnd")) return nil;
+  int parts = 0, lists = 0;
+  for (NSView *c in v.subviews) { if ([c respondsToSelector:@selector(tag)] && (c.tag == 1138 || c.tag == 1139)) parts++; if ([c isKindOfClass:NSScrollView.class]) lists++; }
+  if (parts == 2 && lists >= 2) return v;
+  for (NSView *c in v.subviews) { NSView *b = browserIn(c, depth + 1); if (b) return b; }
+  return nil;
+}
+void *PPFindBrowser()
+{
+  for (NSWindow *w in NSApp.windows) { NSView *b = browserIn(w.contentView, 0); if (b) return (__bridge void *)b; }
+  return 0;
+}
 static NSString *chainTitle(NSView *chain)
 {
   char t[1024] = "";

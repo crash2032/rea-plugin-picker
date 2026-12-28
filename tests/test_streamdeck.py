@@ -56,7 +56,7 @@ s.fx=[((('VST3i: ' if 'Synth' in n else 'VST3: ')+n+' (M)'),n.replace(' ','_')+'
 open(s.res+'/reaper-fxtags.ini','w').write('[category]\n'+''.join(f"{n.replace(' ','_')}.vst3={'EQ' if 'Equ' in n else 'Dynamics'}\n" for n in names if 'Synth' not in n))
 os.makedirs(data+'/thumbs',exist_ok=True)
 for n in names[1:]: fakeimg(n,f'{data}/thumbs/{n.lower().replace(" ","_")}__m_s.png',f'{data}/thumbs/{n.lower().replace(" ","_")}__m.png')
-s.ext['preload']='2'; s.run('PluginPicker.lua'); assert not s.open and s.preloaded is None and 'preload' not in s.ext      # REAPER start, list only
+s.ext['page']='deck'; s.run('PluginPicker_Settings.lua'); s.step(3); s.hit('Install…'); assert os.path.exists(data+'/view.tsv'); s.ext.pop('deck')      # installing the plugin leaves a list for it
 def reaper(on=True):
     """What the extension does: takes the file, starts the script."""
     f=data+'/deck-command.txt'; e=time.time()+3

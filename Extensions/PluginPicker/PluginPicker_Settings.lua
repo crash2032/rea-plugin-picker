@@ -2,180 +2,185 @@
 -- Plugin Picker: settings
 local dir = debug.getinfo(1, "S").source:match("^@(.*[/\\])")
 local C = dofile(dir .. "core.lua")
-local G, r, cfg = C.G, reaper, C.cfg
+local U, r, cfg = C.ui(), reaper, C.cfg
+local T = U.T
 if r.set_action_options then r.set_action_options(1) end
-local S, was, mdown, clicked, lw = 1, false, false, false, nil
-local sample, list, info
+local PIC, LOGO, ICONS, PAGE = 1, 2, 3, 10
+local list, info, sample, cats, stale
 
 local function reload()
   list = C.load_list()
-  local n, f = 0, 0
+  stale = nil
+  info = { all = #list, has = 0, failed = 0 }
   sample = nil
+  local n = {}
   for _, p in ipairs(list) do
-    if p.has then n = n + 1; if not sample and p.mem.w then sample = p end end
-    if p.mem.status == "failed" or p.mem.status == "crashed" then f = f + 1 end
+    if p.has then info.has = info.has + 1; if not sample and p.mem.w then sample = p end end
+    if p.mem.status == "failed" or p.mem.status == "crashed" then info.failed = info.failed + 1 end
+    if p.mem.hidden ~= 1 then for _, c in ipairs(p.cats) do if c ~= C.INST then n[c] = (n[c] or 0) + 1 end end end
   end
-  info = { all = #list, has = n, failed = f }
-  if sample then gfx.loadimg(1, sample.big) end
+  for c in pairs(C.hidden_cats()) do n[c] = n[c] or 0 end
+  cats = {}
+  for c, k in pairs(n) do cats[#cats+1] = { name = c, n = k } end
+  table.sort(cats, function(a, b) return C.before(a.name, b.name) end)
+  if sample then gfx.loadimg(PIC, sample.big) end
+end
+local function changed() stale = true end           -- the list for Stream Deck and for the next opening follows when the window closes
+
+local quit
+local function leave(script) quit = script end
+
+---------------------------------------------------------------- pages
+local page = {}
+function page.plugins(x, y, w)
+  local rows = { { label = "VST3", toggle = "vst3", after = reload }, { label = "CLAP", toggle = "clap", after = reload } }
+  if C.os == "mac" then rows[#rows+1] = { label = "Audio Units", toggle = "au", after = reload } end
+  rows[#rows+1] = { label = "VST2", toggle = "vst2", after = reload }
+  rows[#rows+1] = { label = "JSFX", toggle = "js", after = reload }
+  y = U.group(x, y, w, "Formats", rows, "A plugin installed in several formats is shown once, in the first of these that is on.")
+  return U.group(x, y, w, nil, {
+    { label = "Built-in plugins", sub = "The ones that come with the system and with REAPER", toggle = "stock", after = reload },
+    { label = "Hide mono versions", sub = "When there is a stereo version of the same plugin", toggle = "mono", after = reload },
+    { label = "Plugins found", value = tostring(info.all) },
+  })
 end
 
-local function box(x, y, w, h) return gfx.mouse_x >= x and gfx.mouse_x < x + w and gfx.mouse_y >= y and gfx.mouse_y < y + h end
-local function head(s, x, y) gfx.set(.95, .55, .28, 1, 0); G.text(2, s, x, y, 330*S, 22*S, 4); return y + 25*S end
-local function check(label, k, x, y, w, after)
-  local on = cfg[k] == 1
-  local hot = box(x, y, w, 23*S)
-  if on then gfx.set(.95, .48, .2, 1, 0) else G.gray(hot and .34 or .26) end
-  G.rrect(x, y + 4*S, 15*S, 15*S, 3*S)
-  if on then gfx.set(1, 1, 1, 1, 0)
-    for o = 0, S do gfx.line(x + 3*S, y + 11*S + o, x + 6*S, y + 14*S + o, 1); gfx.line(x + 6*S, y + 14*S + o, x + 12*S, y + 8*S + o, 1) end
+function page.picker(x, y, w)
+  y = U.group(x, y, w, "Adding a plugin", {
+    { label = "Close the picker after adding", toggle = "closeadd" },
+    { label = "Open the plugin window after adding", toggle = "openfx" },
+    { label = "Click with no track selected", choice = "notrack", names = { "Do nothing", "Add a new track" } },
+    { label = "Picker in FX windows", choice = "fxbutton", names = { "Off", "Add Picker Button", "Replace Add" },
+      sub = cfg.fxbutton == 2 and (C.os == "mac" and "Option" or C.os == "win" and "Alt" or "Ctrl") .. "+click Add for REAPER's own browser" or nil },
+  })
+  y = U.group(x, y, w, "Appearance", {
+    { label = "Thumbnail size", slider = "thumb", lo = 60, hi = 220, fmt = function(v) return v .. " px" end },
+    { label = "Editor dimming", slider = "dim", lo = 30, hi = 95, fmt = function(v) return v .. "%" end },
+    { label = "Plugin names under the thumbnails", toggle = "names" },
+    { label = "Close when clicking outside the picker", toggle = "blur" },
+  })
+  return U.group(x, y, w, nil, {
+    { label = "Open picker", sub = "For a shortcut: Actions → Show action list → Plugin Picker: Open", button = "Open", fn = function() leave("PluginPicker.lua") end },
+  })
+end
+
+function page.categories(x, y, w)
+  y = U.group(x, y, w, "Categories in the picker", {
+    { label = "Show", sub = "All always shows every plugin", choice = "catmode", names = { "All REAPER categories", "Only selected" }, after = changed },
+  })
+  if cfg.catmode == 1 then
+    local off, rows, any, every = C.hidden_cats(), {}, false, true
+    for _, c in ipairs(cats) do
+      if off[c.name] then any = true else every = false end
+      rows[#rows+1] = { label = c.name .. "   " .. c.n, toggle = { get = function() return off[c.name] and 0 or 1 end,
+        set = function(v) off[c.name] = v == 0 or nil; C.set_hidden_cats(off); changed() end } }
+    end
+    table.insert(rows, 1, { h = T.btnh + 14, draw = function(bx, by, bw)
+      local a, b = U.button_w("Select all"), U.button_w("Select none")
+      if U.button("Select all", bx + T.pad, by + 7, a, false, not any) then C.set_hidden_cats({}); changed() end
+      if U.button("Select none", bx + T.pad + a + 8, by + 7, b, false, every) then
+        for _, c in ipairs(cats) do off[c.name] = true end
+        C.set_hidden_cats(off); changed()
+      end
+    end })
+    y = U.group(x, y, w, nil, rows, "Instruments is always there when you have any. A new category in REAPER is shown until you switch it off.")
   end
-  G.gray(hot and 1 or .85); G.text(1, label, x + 24*S, y, w - 24*S, 23*S, 4)
-  if clicked and hot then C.set(k, on and 0 or 1); if after then after() end end
-  return y + 24*S
+  return U.group(x, y, w, "Categories of REAPER", {
+    { label = "Manage categories", sub = "Choose which plugins are in which category. Applies to all of REAPER, its FX browser too.", button = "Manage…",
+      fn = function() r.SetExtState("PluginPicker", "page", "categories", false); leave("PluginPicker_Categories.lua") end },
+  })
 end
-local grab, was_hot
-local function slider(label, k, lo, hi, x, y, w, fmt)
-  G.gray(.85); G.text(1, label, x, y, w - 60*S, 20*S, 4)
-  G.gray(.6); G.text(1, fmt(cfg[k]), x + w - 80*S, y, 80*S, 20*S, 6)
-  local ty = y + 27*S
-  G.gray(.26); gfx.rect(x, ty, w, 4*S, 1)
-  local t = (cfg[k] - lo) / (hi - lo)
-  gfx.set(.95, .48, .2, 1, 0); gfx.rect(x, ty, w * t, 4*S, 1); gfx.circle(x + w * t, ty + 2*S, 7*S, 1, 1)
-  if mdown and not was and box(x - 8*S, ty - 9*S, w + 16*S, 22*S) then grab = k end
-  if grab == k then
-    if mdown then
-      local v = math.floor(lo + math.max(0, math.min(1, (gfx.mouse_x - x) / w)) * (hi - lo) + .5)
-      if v ~= cfg[k] then cfg[k] = v end
-    else C.set(k, cfg[k]); grab = nil end
+
+function page.previews(x, y, w)
+  y = U.group(x, y, w, "Previews", {
+    { h = 210, draw = function(px, py, pw, ph)
+      if not sample then U.text(U.BODY, "A sample appears here after the first capture", px + 20, py, pw - 40, ph, 5, T.dim) return end
+      local iw, ih = gfx.getimgdim(PIC)
+      if iw <= 0 then return end
+      local cut = math.min(cfg.crop * iw / sample.mem.w, ih * .5)
+      local k = math.min((pw - 24) / iw, (ph - 20) / (ih - cut))
+      gfx.set(1, 1, 1, 1, 0)
+      local s, c = U.S, U.clip
+      gfx.blit(PIC, 1, 0, 0, cut, iw, ih - cut, (px + U.ox - c.x + (pw - iw*k)/2) * s, (py + U.oy - c.y + (ph - (ih - cut)*k)/2) * s, iw*k*s, (ih - cut)*k*s)
+    end },
+    { label = "Crop from the top", sub = "Hides the frame REAPER draws around a plugin", slider = "crop", lo = 0, hi = 120, fmt = function(v) return v .. " px" end },
+    { label = "Delay before capture", slider = "delay", lo = 5, hi = 60, fmt = function(v) return ("%.1f s"):format(v / 10) end },
+    { label = "Capture missing previews when a plugin is added", toggle = "autocap" },
+    { label = "Load previews when REAPER starts", toggle = "resident" },
+  })
+  local rows = {
+    { label = "Capture new", sub = ("%d of %d plugins have a preview"):format(info.has, info.all), button = "Capture…", primary = info.has < info.all - info.failed, fn = function() leave("PluginPicker_Scan.lua") end },
+    { label = "Capture all again", button = "Recapture…", fn = function() r.SetExtState("PluginPicker", "scan_all", "1", false); leave("PluginPicker_Scan.lua") end },
+    { label = "Retry skipped plugins", sub = info.failed > 0 and info.failed .. " could not be captured" or nil, button = "Retry…", off = info.failed == 0, fn = function()
+      for _, e in pairs(C.db) do if e.status == "failed" or e.status == "crashed" then e.status = nil end end
+      C.save_db(); leave("PluginPicker_Scan.lua")
+    end },
+    { label = "Delete all previews", button = "Clear…", fn = function()
+      local files, bytes = C.previews()
+      if #files == 0 then r.ShowMessageBox("There are no previews to delete.", "Plugin Picker", 0) return end
+      if r.ShowMessageBox(("Delete all previews? %d files, %.0f MB.\n\nFavorites, categories and hidden plugins stay. Capture takes the pictures again."):format(#files, bytes / 1048576), "Plugin Picker", 4) ~= 6 then return end
+      C.clear_previews(); reload(); C.write_view(list, "")
+    end },
+  }
+  return U.group(x, y, w, nil, rows)
+end
+
+local deck_t, deck
+function page.deck(x, y, w)
+  if not deck_t or r.time_precise() > deck_t then
+    local has, new = C.deck_versions()
+    deck_t = r.time_precise() + 2
+    deck = { has = has, button = not has and "Install…" or has == new and "Install again…" or "Update…", old = has and has ~= new }
   end
-  return y + 44*S
+  return U.group(x, y, w, "Stream Deck", {
+    { label = "Stream Deck plugin", sub = not deck.has and "Keys that add a plugin or open a category, with the pictures of your plugins" or deck.old and "A new version comes with this Plugin Picker" or "Installed, version " .. deck.has,
+      button = deck.button, primary = not deck.has or deck.old, fn = function() C.write_view(list, ""); C.deck_install() end },
+  }, "Needs the Stream Deck app 7.1 or newer.")
 end
-local function button(label, x, y, w, fn, strong)
-  local on = box(x, y, w, 30*S)
-  G.gray(strong and (on and .46 or .38) or (on and .3 or .22)); G.rrect(x, y, w, 30*S, 5*S)
-  G.gray(1); G.text(1, label, x + 6*S, y, w - 12*S, 30*S, 5)
-  if clicked and on then fn() end
-end
+
+local pages = { { id = "plugins", name = "Plugins", icon = 1 }, { id = "picker", name = "Picker", icon = 2 }, { id = "categories", name = "Categories", icon = 3 }, { id = "previews", name = "Previews", icon = 4 } }
+if C.os ~= "linux" then pages[5] = { id = "deck", name = "Stream Deck", icon = 5 } end
+local now = r.GetExtState("PluginPicker", "page")
+r.DeleteExtState("PluginPicker", "page", false)
+if not page[now] or now == "deck" and not pages[5] then now = "plugins" end
 
 -- studio logo, copyright and link, bottom left
+local SIDE = C.os == "mac" and 208 or 216
 local function credit(x, y)
-  local iw, ih = gfx.getimgdim(2)
-  local h = 64*S
-  local lw = ih > 0 and h * iw / ih or 0
-  local tx = x + (lw > 0 and lw + 14*S or 0)
-  local hot = box(x, y, tx - x + 170*S, h)
-  if lw > 0 then gfx.set(1, 1, 1, hot and 1 or .85, 0); gfx.blit(2, 1, 0, 0, 0, iw, ih, x, y, lw, h) end
-  G.gray(hot and .8 or .55); G.text(3, "© 2026 Abyss Sound Studio", tx, y + 14*S, 190*S, 18*S, 4)
-  G.gray(hot and 1 or .8); G.text(3, "abyss-prod.com", tx, y + 33*S, 190*S, 18*S, 4)
-  if hot ~= was_hot then was_hot = hot; gfx.setcursor(hot and 32649 or 32512) end
-  if clicked and hot then C.open_url("https://abyss-prod.com/") end
+  local iw, ih = gfx.getimgdim(LOGO)
+  local lh = ih > 0 and 44 or 0
+  local hot = U.over(x, y, SIDE - x - 8, 84)
+  if lh > 0 then gfx.set(1, 1, 1, hot and 1 or .85, 0); gfx.blit(LOGO, 1, 0, 0, 0, iw, ih, math.floor(x * U.S), math.floor(y * U.S), lh * iw / ih * U.S, lh * U.S) end
+  U.text(U.SMALL, "© 2026 Abyss Sound Studio", x, y + 48, SIDE - x - 4, 16, 4, T.dim)
+  U.text(U.SMALL, "abyss-prod.com", x, y + 64, SIDE - x - 4, 16, 4, hot and T.accent or T.text)
+  if hot then U.cursor = 32649 end
+  if U.clicked(x, y, SIDE - x - 8, 84) then C.open_url("https://abyss-prod.com/") end
 end
 
-local function choice(label, k, names, x, y, widths)
-  G.gray(.85); G.text(1, label, x, y, 330*S, 22*S, 4)
-  y = y + 24*S
-  local cx = x
-  for i, n in ipairs(names) do
-    local cw, on = widths[i] * S, cfg[k] == i - 1
-    local hot = box(cx, y, cw, 25*S)
-    if on then gfx.set(.95, .48, .2, 1, 0) else G.gray(hot and .34 or .26) end
-    G.rrect(cx, y, cw, 25*S, 4*S)
-    G.gray((on or hot) and 1 or .85); G.text(1, n, cx, y, cw, 25*S, 5)
-    if clicked and hot then C.set(k, i - 1) end
-    cx = cx + cw + 4*S
-  end
-  return y + 25*S
-end
-
-local quit, deck_t, deck_label
-local function draw()
-  local W, H = gfx.w, gfx.h
-  G.gray(C.BG); gfx.rect(0, 0, W, H, 1)
-  local x, w = 22*S, 330*S
-  local y = head("Plugins to show", x, 16*S)
-  y = check("VST3", "vst3", x, y, w, reload)
-  y = check("CLAP", "clap", x, y, w, reload)
-  if C.os == "mac" then y = check("AU", "au", x, y, w, reload) end
-  y = check("VST2", "vst2", x, y, w, reload)
-  y = check("JS", "js", x, y, w, reload)
-  y = check("Built-in plugins (system and REAPER)", "stock", x, y, w, reload)
-  y = check("Hide mono versions", "mono", x, y, w, reload)
-  y = head("Behavior", x, y + 10*S)
-  y = check("Close the picker after adding", "closeadd", x, y, w)
-  y = check("Open the plugin window after adding", "openfx", x, y, w)
-  y = check("Close when clicking outside the picker", "blur", x, y, w)
-  y = check("Show plugin names under the thumbnails", "names", x, y, w)
-  y = check("Capture missing previews when a plugin is added", "autocap", x, y, w)
-  y = check("Load previews when REAPER starts", "resident", x, y, w)
-  y = choice("Clicking a plugin when no track is selected", "notrack", { "Do nothing", "Add a new track" }, x, y + 4*S, { 125, 125 })
-  y = choice("Plugin Picker in FX windows", "fxbutton", { "Off", "Add Picker Button", "Replace Add" }, x, y + 8*S, { 60, 136, 110 })
-  G.gray(.5)
-  if cfg.fxbutton == 2 then G.text(3, (C.os == "mac" and "Option" or C.os == "win" and "Alt" or "Ctrl") .. "+click Add for REAPER's own browser", x, y + 4*S, w, 18*S, 4); y = y + 14*S end
-  G.text(3, "Shortcut: Actions → search \"Plugin Picker\" → Add", x, y + 12*S, w, 18*S, 4)
-  credit(x, math.max(y + 40*S, H - 84*S))
-
-  local x2 = 386*S
-  local w2 = W - x2 - 22*S
-  y = head("Previews", x2, 16*S)
-  y = slider("Thumbnail size", "thumb", 60, 220, x2, y, w2, function(v) return v .. " px" end)
-  y = slider("Editor dimming", "dim", 30, 95, x2, y, w2, function(v) return v .. "%" end)
-  y = slider("Delay before capture", "delay", 5, 60, x2, y, w2, function(v) return ("%.1f s"):format(v / 10) end)
-  y = slider("Crop from top (REAPER frame)", "crop", 0, 120, x2, y, w2, function(v) return v .. " px" end)
-  local deck = C.os ~= "linux"
-  local ph = H - y - (deck and 202 or 164)*S
-  G.gray(.07); gfx.rect(x2, y, w2, ph, 1)
-  if sample then
-    local iw, ih = gfx.getimgdim(1)
-    if iw > 0 then
-      local cut = math.min(cfg.crop * iw / sample.mem.w, ih * .5)
-      local k = math.min(w2 / iw, ph / (ih - cut))
-      gfx.set(1, 1, 1, 1, 0)
-      gfx.blit(1, 1, 0, 0, cut, iw, ih - cut, x2 + (w2 - iw*k)/2, y + (ph - (ih - cut)*k)/2, iw*k, (ih - cut)*k)
-    end
-  else G.gray(.45); G.text(1, "A sample appears here after the first capture", x2, y, w2, ph, 5) end
-  y = y + ph + 8*S
-  G.gray(.65)
-  G.text(1, ("Plugins: %d   ·   with preview: %d%s"):format(info.all, info.has, info.failed > 0 and "   ·   skipped: " .. info.failed or ""), x2, y, w2, 20*S, 4)
-  y = y + 26*S
-  local half = (w2 - 8*S) / 2
-  button("Capture new", x2, y, half, function() quit = true; C.run("PluginPicker_Scan.lua") end, true)
-  button("Recapture all", x2 + half + 8*S, y, half, function() r.SetExtState("PluginPicker", "scan_all", "1", false); quit = true; C.run("PluginPicker_Scan.lua") end)
-  y = y + 38*S
-  button("Retry skipped", x2, y, half, function()
-    for _, e in pairs(C.db) do if e.status == "failed" or e.status == "crashed" then e.status = nil end end
-    C.save_db(); quit = true; C.run("PluginPicker_Scan.lua")
-  end)
-  button("Clear previews", x2 + half + 8*S, y, half, function()
-    local files, bytes = C.previews()
-    if #files == 0 then r.ShowMessageBox("There are no previews to delete.", "Plugin Picker", 0) return end
-    if r.ShowMessageBox(("Delete all previews? %d files, %.0f MB.\n\nFavorites, categories and hidden plugins stay. Capture new takes the pictures again."):format(#files, bytes / 1048576), "Plugin Picker", 4) ~= 6 then return end
-    C.clear_previews(); reload(); C.write_view(list, "")
-  end)
-  y = y + 38*S
-  button("Open picker", x2, y, w2, function() quit = true; C.run("PluginPicker.lua") end)
-  if deck then
-    if not deck_t or r.time_precise() > deck_t then
-      local has, new = C.deck_versions()
-      deck_t = r.time_precise() + 2
-      deck_label = not has and "Install the Stream Deck plugin" or has == new and "Stream Deck plugin installed. Install again" or "Update the Stream Deck plugin"
-    end
-    button(deck_label, x2, y + 38*S, w2, C.deck_install)
-  end
-end
-
+local content = 0
 local function loop()
-  local ch = gfx.getchar()
-  if ch == -1 or ch == 27 then return end
-  if gfx.w ~= lw then lw = gfx.w; G.setup(); S = G.S end
-  mdown = gfx.mouse_cap & 1 == 1
-  clicked = was and not mdown and not grab
-  draw()
-  was = mdown
-  gfx.update()
-  if quit then gfx.quit() return end
+  if not U.frame() or U.key == 27 then
+    if stale then C.write_view(C.load_list(), "") end
+    return
+  end
+  local new = U.sidebar(pages, now, SIDE, ICONS)
+  if new ~= now then now = new; U.pos[PAGE] = 0; content = 0 end
+  credit(C.os == "mac" and 20 or 14, U.H - (C.os == "mac" and 104 or 96))
+  local x, w = SIDE + 2, U.W - SIDE - 4
+  U.start(PAGE, x, 0, w, U.H)
+  local pad = 18
+  content = page[now](pad, 18, w - 2 * pad)
+  U.stop(content)
+  U.done()
+  if quit then
+    if stale then C.write_view(C.load_list(), "") end
+    gfx.quit(); C.run(quit)
+    return
+  end
   r.defer(loop)
 end
-G.open("Plugin Picker: Settings", 760, 664)
-gfx.loadimg(2, dir .. "logo.png")
+U.open("Plugin Picker: Settings", 760, 640)
+gfx.loadimg(LOGO, dir .. "logo.png")
+gfx.loadimg(ICONS, dir .. "icons.png")
 reload()
 loop()

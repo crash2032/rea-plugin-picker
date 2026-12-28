@@ -1,10 +1,11 @@
 // Plugin Picker: tiny REAPER extension.
-// Registers three actions and an "Extensions > Plugin Picker" menu, each of which runs a Lua script
+// Registers four actions and an "Extensions > Plugin Picker" menu, each of which runs a Lua script
 // from the folder they were installed to. The overlay is in picker_view*, everything else in the Lua scripts.
 #ifdef _WIN32
   #include <windows.h>
 #else
   #include <dlfcn.h>
+  #include <sys/stat.h>
 #endif
 #include <stdio.h>
 #include <string.h>
@@ -23,6 +24,7 @@
 #endif
 
 static const char *(*GetResourcePath)();
+static int  (*GetToggleCommandState)(int cmd);
 static int  (*AddRemoveReaScript)(bool add, int section, const char *fn, bool commit);
 static void (*Main_OnCommand)(int cmd, int flag);
 static bool (*AddExtensionsMainMenu)();
@@ -37,10 +39,12 @@ static bool (*file_exists)(const char *);
 static HMENU (*pCreatePopupMenu)();
 static void  (*pInsertMenu)(HMENU, int, unsigned int, UINT_PTR, const char *);
 static int   (*pGetMenuItemCount)(HMENU);
+static LRESULT (*pSendMessage)(HWND, UINT, WPARAM, LPARAM);
 #else
 static HMENU pCreatePopupMenu() { return CreatePopupMenu(); }
 static void  pInsertMenu(HMENU m, int at, unsigned int f, UINT_PTR id, const char *s) { InsertMenu(m, at, f, id, s); }
 static int   pGetMenuItemCount(HMENU m) { return GetMenuItemCount(m); }
+static LRESULT pSendMessage(HWND h, UINT m, WPARAM w, LPARAM l) { return SendMessage(h, m, w, l); }
 #endif
 
 struct Item { const char *id, *name, *menu, *script; int cmd; };
@@ -48,6 +52,7 @@ static Item g_items[] = {
   { "PLUGINPICKER_OPEN",     "Plugin Picker: Open",                "Open",               "PluginPicker.lua",          0 },
   { "PLUGINPICKER_SETTINGS", "Plugin Picker: Settings",            "Settings...",        "PluginPicker_Settings.lua", 0 },
   { "PLUGINPICKER_SCAN",     "Plugin Picker: Scan new plugins",  "Scan new plugins", "PluginPicker_Scan.lua",     0 },
+  { "PLUGINPICKER_CATEGORIES", "Plugin Picker: Manage categories", "Manage categories...", "PluginPicker_Categories.lua", 0 },
 };
 static const int N = (int)(sizeof(g_items) / sizeof(g_items[0]));
 static custom_action_register_t g_reg[N];
@@ -118,7 +123,9 @@ static void menuHook(const char *id, void *menu, int flag)
   pInsertMenu((HMENU)menu, pGetMenuItemCount((HMENU)menu), MF_BYPOSITION | MF_POPUP, (UINT_PTR)sub, "Plugin Picker");
 }
 
-// ---- shortly after REAPER has started, load the picker in the background
+// ---- shortly after REAPER has started: read the pictures of the last session, on other threads.
+// REAPER's plugin list is not touched here. Its first use takes REAPER seconds, on Windows sometimes much longer,
+// and that time belongs to the first opening of the picker, not to the start of REAPER.
 static int (*g_register)(const char *, void *);
 static void startup_timer()
 {
@@ -126,8 +133,50 @@ static void startup_timer()
   if (++ticks < 90) return;                      // about three seconds
   g_register("-timer", (void *)startup_timer);
   const char *on = GetExtState("PluginPicker", "resident");
-  SetExtState("PluginPicker", "preload", on && !strcmp(on, "0") ? "2" : "1", false);
-  run_script(g_items[0].script);
+  char path[2100];
+  snprintf(path, sizeof(path), "%s/Data/PluginPicker/view.tsv", GetResourcePath());
+  if (!(on && !strcmp(on, "0")) && file_exists(path)) PPViewPreload(path);
+  const char *deck = GetExtState("PluginPicker", "deck");
+  if (deck && !strcmp(deck, "1")) {              // the script tells the Stream Deck plugin where this REAPER keeps its files
+    SetExtState("PluginPicker", "preload", "2", false);
+    run_script(g_items[0].script);
+  }
+}
+
+// ---- small services for the scripts
+// Is there a file or folder? Asks for its attributes only. Opening a plugin file makes virus scanners read all of it.
+static bool path_exists(const char *path)
+{
+  if (!path || !*path) return false;
+#ifdef _WIN32
+  wchar_t w[4096];
+  if (!MultiByteToWideChar(CP_UTF8, 0, path, -1, w, 4096)) return true;
+  if (GetFileAttributesW(w) != INVALID_FILE_ATTRIBUTES) return true;
+  const DWORD e = GetLastError();
+  return e != ERROR_FILE_NOT_FOUND && e != ERROR_PATH_NOT_FOUND;       // no access, drive asleep: not the same as gone
+#else
+  struct stat st;
+  return stat(path, &st) == 0;
+#endif
+}
+// REAPER reads its categories once. "Scan for new plugins" in its FX browser (F5) makes it read them again.
+// A browser that is not open is created and hidden again before anything is drawn.
+static bool reload_categories()
+{
+  enum { SHOW_BROWSER = 40271, RESCAN = 40235 };
+#ifdef __APPLE__
+  if (!pSendMessage) return false;
+#endif
+  HWND b = (HWND)PPFindBrowser();
+  const bool opened = !b;
+  if (opened) {
+    if (!GetToggleCommandState || GetToggleCommandState(SHOW_BROWSER) == 1) return false;
+    Main_OnCommand(SHOW_BROWSER, 0);
+    b = (HWND)PPFindBrowser();
+  }
+  if (b) pSendMessage(b, WM_COMMAND, RESCAN, 0);
+  if (opened && GetToggleCommandState(SHOW_BROWSER) == 1) Main_OnCommand(SHOW_BROWSER, 0);
+  return b != 0;
 }
 
 // ---- a key of the Stream Deck plugin was pressed: it leaves a small file, the script adds the plugin and answers
@@ -187,6 +236,8 @@ static void *va_label(void **a, int n)   { if (n >= 1) PPViewDragLabel(ARG(0)); 
 static void *va_preload(void **a, int n) { if (n >= 1) PPViewPreload(ARG(0)); return 0; }
 static void *va_capture(void **a, int n) { return (void *)(n >= 3 ? PPCapture(a[0], ARG(1), ARG(2)) : "fail"); }
 static void *va_debug(void **a, int n)   { return (void *)(n >= 1 ? PPViewDebug(ARG(0)) : ""); }
+static void *va_exists(void **a, int n)  { return (void *)(INT_PTR)(n >= 1 && path_exists(ARG(0)) ? 1 : 0); }
+static void *va_reload(void **, int)     { return (void *)(INT_PTR)(reload_categories() ? 1 : 0); }
 struct Api { const char *name; void *func; void *vararg; const char *def; };
 #define API(n, f, v, d) { "API_PluginPicker_" n "\0APIvararg_PluginPicker_" n "\0APIdef_PluginPicker_" n "\0", (void *)f, (void *)v, d }
 // Types: ReaScript takes only its basic ones here. A window is void*, HWND is refused when a script calls the function.
@@ -200,6 +251,8 @@ static const Api g_api[] = {
   API("ViewDragLabel", PPViewDragLabel, va_label,   "void\0const char*\0text\0Plugin Picker internal: label under a dragged plugin."),
   API("ViewPreload",   PPViewPreload,   va_preload, "void\0const char*\0file\0Plugin Picker internal: reads thumbnails ahead."),
   API("Capture",       PPCapture,       va_capture, "const char*\0void*,const char*,const char*\0hwnd,big,small\0Plugin Picker internal: saves a picture of a plugin window (Windows, Linux)."),
+  API("Exists",        path_exists,     va_exists,  "bool\0const char*\0path\0Plugin Picker internal: is there a file or folder? Does not open it."),
+  API("ReloadCategories", reload_categories, va_reload, "bool\0\0\0Plugin Picker internal: REAPER reads the categories of its FX browser again."),
   API("ViewDebug",     PPViewDebug,     va_debug,   "const char*\0const char*\0command\0Plugin Picker internal: used by the tests."),
 };
 
@@ -306,6 +359,7 @@ EXPORT int ReaperPluginEntry(HINSTANCE, reaper_plugin_info_t *rec)
   *(void **)&GetResourcePath       = rec->GetFunc("GetResourcePath");
   *(void **)&AddRemoveReaScript    = rec->GetFunc("AddRemoveReaScript");
   *(void **)&Main_OnCommand        = rec->GetFunc("Main_OnCommand");
+  *(void **)&GetToggleCommandState = rec->GetFunc("GetToggleCommandState");
   *(void **)&AddExtensionsMainMenu = rec->GetFunc("AddExtensionsMainMenu");
   *(void **)&ShowConsoleMsg        = rec->GetFunc("ShowConsoleMsg");
   *(void **)&GetExtState           = rec->GetFunc("GetExtState");
@@ -341,6 +395,7 @@ EXPORT int ReaperPluginEntry(HINSTANCE, reaper_plugin_info_t *rec)
   if (g_swell && g_swell(0) == (void *)0x100) {
     *(void **)&pMacKey           = g_swell("SWELL_MacKeyToWindowsKey");
     *(void **)&pGetText          = g_swell("GetDlgItemText");
+    *(void **)&pSendMessage      = g_swell("SendMessage");
     *(void **)&pCreatePopupMenu  = g_swell("CreatePopupMenu");
     *(void **)&pInsertMenu       = g_swell("SWELL_InsertMenu");
     *(void **)&pGetMenuItemCount = g_swell("GetMenuItemCount");

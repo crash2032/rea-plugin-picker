@@ -33,7 +33,7 @@ end
 local function write_view(state) C.write_view(list, target_text(), state) end
 
 ---------------------------------------------------------------- actions
-local mode, job, wait = "ui", nil, nil     -- ui | drag | insert | capture | done
+local mode, job, wait = "ui", nil, nil     -- cold | ui | drag | insert | capture | done
 local changed                              -- something was added or photographed: Stream Deck shows that too
 local function finish() mode = "done"; if changed then changed = nil; write_view() end end
 local function close(animated) r.PluginPicker_ViewClose(animated and true or false) end
@@ -155,6 +155,10 @@ local function capture()
 end
 
 local function loop()
+  if mode == "cold" and r.time_precise() > wait then
+    mode, wait = "ui", nil
+    refresh()
+  end
   if mode == "ui" then
     events()
     if mode == "ui" then r.PluginPicker_ViewTarget(target_text()) end
@@ -179,13 +183,11 @@ local function loop()
 end
 
 ---------------------------------------------------------------- start
-load_list()
 local preload = r.GetExtState("PluginPicker", "preload")
-if preload ~= "" then                      -- REAPER has just started: 1 reads the pictures, 2 only writes the list for Stream Deck
+if preload ~= "" then                      -- REAPER has just started. Its plugin list is left alone until the picker is opened
   r.DeleteExtState("PluginPicker", "preload", false)
-  write_view()
   C.deck_pointer()
-  if preload == "1" then r.PluginPicker_ViewPreload(FILE) end
+  if preload == "1" and C.exists(FILE) then r.PluginPicker_ViewPreload(FILE) end      -- asked for by the extension up to 1.3
   return
 end
 dest = C.chain(r.GetExtState("PluginPicker", "chain"))
@@ -194,5 +196,15 @@ options(1 | 4)
 r.atexit(function() options(8); if mode ~= "insert" then close(true) end end)
 local f, a, q = r.GetExtState("PluginPicker", "view"):match("^(.-)\n(%d+)\n(.*)$")   -- back from "Update Preview"
 r.DeleteExtState("PluginPicker", "view", false)
-write_view(f and { filter = f, offset = a, query = q })
-if r.PluginPicker_ViewOpen(FILE) then loop() end
+local state = f and { filter = f, offset = a, query = q }
+if C.cold() then                           -- the first look at REAPER's plugin list can take long: show the last list meanwhile
+  local some = C.write_old_view(target_text(), state)
+  if not r.PluginPicker_ViewOpen(FILE) then return end
+  r.PluginPicker_ViewSay(some and "Updating the plugin list…" or "Reading the plugin list. The first time can take a while…")
+  mode, wait = "cold", r.time_precise() + .35
+else
+  load_list()
+  write_view(state)
+  if not r.PluginPicker_ViewOpen(FILE) then return end
+end
+loop()

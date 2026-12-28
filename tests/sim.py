@@ -33,7 +33,7 @@ class Sim:
             if n.startswith('r_'): R[n[2:]]=getattr(s,n)
             if n.startswith('g_'): G[n[2:]]=getattr(s,n)
         for k in 'x y w h mouse_x mouse_y mouse_cap mouse_wheel mouse_hwheel ext_retina r g b a mode'.split(): G[k]=0
-        s.fonts={}; s.font=1; s.cr=None; G.dest=-1; G.mouse_wheel=0
+        s.words={}; s.fonts={}; s.font=1; s.cr=None; G.dest=-1; G.mouse_wheel=0
     def run(s,script):
         s.new(); p=s.res+'/Scripts/PluginPicker/'+script; src=open(p).read()
         f=s.L.eval('function(s,n) return assert(load(s,n)) end')(src,'@'+p); f()
@@ -46,7 +46,7 @@ class Sim:
                     s.dead=True
                     if s.atexit: s.atexit()
                 return False
-            f()
+            s.words={}; f()
         return True
     # ---- reaper
     def r_GetResourcePath(s): return s.res
@@ -102,6 +102,9 @@ class Sim:
     def r_TakeFX_Show(s,t,i,f): s.log.append(('takeshow',i,f))
     def r_ValidatePtr(s,x,t): return x in s.projects
     def r_ExecProcess(s,c,t): s.exec.append(c); s.onexec(c) if hasattr(s,'onexec') else None; return '0\n'
+    def r_PluginPicker_Exists(s,p): s.asked=getattr(s,'asked',0)+1; return os.path.exists(p)
+    def r_PluginPicker_ReloadCategories(s): s.reloads=getattr(s,'reloads',0)+1; return s.canreload
+    canreload=True
     def r_AddRemoveReaScript(s,a,sec,p,c): assert os.path.isfile(p),p; s.cmds.append(p); return 60000+len(s.cmds)
     def r_GetTrackFromPoint(s,x,y): return s.trackat,0
     def r_GetUserInputs(s,*a): return True,s.inp
@@ -152,7 +155,7 @@ class Sim:
         if d>=0:
             if d not in s.icr: s.icr[d]=cairo.Context(s.imgs[d])
             c=s.icr[d]
-            sz,fl=s.fonts.get(s.font,(12,0)); c.select_font_face('Liberation Sans',0,1 if fl else 0); c.set_font_size(sz*.93); return c
+            sz,fl=s.fonts.get(s.font,(12,0)); s.face(c,sz,fl); return c
         return s._cr
     @cr.setter
     def cr(s,v): s._cr=v; s.icr={}
@@ -169,11 +172,14 @@ class Sim:
         if n: s.fonts[i]=(sz,fl)
         s.font=i; sz,fl=s.fonts[i]
         if s.cr is None: s.surf=cairo.ImageSurface(cairo.FORMAT_RGB24,9,9); s.cr=cairo.Context(s.surf)
-        s.cr.select_font_face('Liberation Sans',0,1 if fl else 0); s.cr.set_font_size(sz*.93)
+        s.face(s.cr,sz,fl)
+    def face(s,c,sz,fl):                                                                        # gfx is given the height of a line, not of the letters
+        f,k=('Liberation Sans',1.17) if s.system.startswith(('mac','OSX')) else ('Open Sans',1.36) if s.system.startswith('Win') else ('Inter',1.21)
+        c.select_font_face(f,0,1 if fl else 0); c.set_font_size(sz/k)
     def g_measurestr(s,t):
         e=s.cr.text_extents(t); return int(e[4]),int(s.fonts[s.font][0])
     def g_drawstr(s,t,fl=0,r=0,b=0):
-        x,y=s.G.x,s.G.y; w,h=s.g_measurestr(t); s.cr.save(); s.cr.rectangle(x,y,r-x,b-y); s.cr.clip()
+        x,y=s.G.x,s.G.y; w,h=s.g_measurestr(t); s.words.setdefault(int(s.G.dest),[]).append((t,(x+r)/2 if fl&1 else r-w/2 if fl&2 else x+w/2,(y+b)/2)); s.cr.save(); s.cr.rectangle(x,y,r-x,b-y); s.cr.clip()
         if fl&1: x+=(r-x-w)/2
         if fl&2: x=r-w
         if fl&4: y+=(b-y-h)/2
@@ -187,11 +193,31 @@ class Sim:
     def g_getimgdim(s,i):
         m=s.imgs.get(i); return (m.get_width(),m.get_height()) if m else (0,0)
     def g_blit(s,i,sc,rot,sx,sy,sw,sh,dx,dy,dw,dh):
+        if i>=10: s.words.setdefault(int(s.G.dest),[]).extend((t,x-sx+dx,y-sy+dy) for t,x,y in s.words.get(i,[]) if 0<=y-sy<dh)
         c=s.cr; c.save(); c.rectangle(dx,dy,dw,dh); c.clip(); c.translate(dx,dy); c.scale(dw/sw,dh/sh); c.set_source_surface(s.imgs[i],-sx,-sy); c.paint_with_alpha(s.c[3]); c.restore()
     def g_setcursor(s,c): s.cursor=c
-    def g_showmenu(s,t): s.lastmenu=t; return s.menu
+    def g_showmenu(s,t): s.lastmenu=t; m=s.menu; return m(t) if callable(m) else m
+    def pick(s,name):                                                                          # answers the next menu with the entry of that name
+        def f(t):
+            n=0
+            for e in t.split('|'):
+                sub='>' in e[:2]; e=e.lstrip('<!') if not e.startswith('#') else '#'
+                if sub or not e: continue
+                n+=1
+                if e==name: return n
+            raise AssertionError((name,t))
+        s.menu=f
     # ---- input
     def move(s,x,y): s.G.mouse_x=x*s.scale; s.G.mouse_y=y*s.scale
+    words={}
+    def at(s,text,nth=0,cat=False):                                                                       # where a text is in the window, in points
+        l=[(x/s.scale,y/s.scale) for t,x,y in s.words.get(-1,[]) if t==text and (not cat or x<230*s.scale and y>60*s.scale)]; assert len(l)>nth,(text,[w[0] for w in s.words.get(-1,[])]); return l[nth]
+    def sees(s,text): return any(t==text for t,x,y in s.words.get(-1,[]))
+    def hit(s,text,nth=0,cat=False,**k): s.step(2); p=s.at(text,nth,cat); s.click(*p,**k); s.step(1)
+    def drag(s,a,b,shot=None):
+        s.step(20); p,q=s.at(a),s.at(b,cat=True) if isinstance(b,str) else b; s.move(*p); s.step(); s.G.mouse_cap=1; s.step(); s.move((p[0]+q[0])/2,(p[1]+q[1])/2); s.step(2); s.move(*q); s.step(2)
+        if shot: s.shot(shot)
+        s.G.mouse_cap=0; s.step(2)
     def click(s,x,y,mod=0,btn=1):
         s.move(x,y); s.step(); s.G.mouse_cap=btn|mod; s.step(); s.G.mouse_cap=mod; s.step(); s.G.mouse_cap=0
     def type(s,t): s.keys+= [ord(c) if ord(c)<128 else (0x75000000|ord(c)) for c in t]; s.step(2)

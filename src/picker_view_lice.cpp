@@ -1340,7 +1340,7 @@ const char *PPCapture(void *hwnd, const char *big, const char *small)
 }
 
 // ------------------------------------------------------------------ FX chain windows
-enum { kAdd = 1075, kRemove = 1058, kList = 1076, kPick = 58211 };        // REAPER's own control numbers in an FX chain
+enum { kAdd = 1075, kRemove = 1058, kList = 1076, kPick = 58211, kSearch = 1138, kSearchMenu = 1139 };        // REAPER's own control numbers in an FX chain and in the FX browser
 static PPHost g_host;
 struct ChainButton { HWND chain, wnd; bool hot, down; };
 static std::vector<ChainButton> g_buttons;
@@ -1358,6 +1358,31 @@ static void eachChain(HWND h, int depth, const std::function<void(HWND)> &f)
   if (isChain(h)) { f(h); return; }
   for (HWND c = GetWindow(h, GW_CHILD); c; c = GetWindow(c, GW_HWNDNEXT)) eachChain(c, depth + 1, f);
 }
+static bool isBrowser(HWND h)                                   // the FX browser: search field, its menu, a tree and a list
+{
+  if (!GetDlgItem(h, kSearch) || !GetDlgItem(h, kSearchMenu) || !GetDlgItem(h, IDOK) || !GetDlgItem(h, IDCANCEL)) return false;
+  bool tree = false, list = false; char c[64];
+  for (HWND k = GetWindow(h, GW_CHILD); k; k = GetWindow(k, GW_HWNDNEXT)) { c[0] = 0; GetClassName(k, c, sizeof(c)); if (!strcmp(c, "SysTreeView32")) tree = true; if (!strcmp(c, "SysListView32")) list = true; }
+  return tree && list;
+}
+static HWND findBrowser(HWND h, int depth)
+{
+  if (!h || depth > 4) return 0;
+  if (isBrowser(h)) return h;
+  for (HWND c = GetWindow(h, GW_CHILD); c; c = GetWindow(c, GW_HWNDNEXT)) if (HWND b = findBrowser(c, depth + 1)) return b;
+  return 0;
+}
+static std::vector<HWND> topWindows()
+{
+  std::vector<HWND> t;
+#ifdef _WIN32
+  EnumThreadWindows(GetCurrentThreadId(), [](HWND h, LPARAM p) -> BOOL { ((std::vector<HWND> *)p)->push_back(h); return TRUE; }, (LPARAM)&t);
+#else
+  EnumWindows([](HWND h, LPARAM p) -> BOOL { ((std::vector<HWND> *)p)->push_back(h); return TRUE; }, (LPARAM)&t);
+#endif
+  return t;
+}
+void *PPFindBrowser() { for (HWND w : topWindows()) if (HWND b = findBrowser(w, 0)) return (void *)b; return 0; }
 static LRESULT WINAPI buttonProc(HWND h, UINT msg, WPARAM w, LPARAM l)
 {
   ChainButton *b = nullptr; for (ChainButton &c : g_buttons) if (c.wnd == h) b = &c;
@@ -1459,12 +1484,7 @@ void PPChainTick()                                              // called by REA
   static int mode; mode = g_host.mode ? g_host.mode() : PP_AFTER;
   if (mode != PP_AFTER) { const std::vector<ChainButton> all = g_buttons; for (const ChainButton &b : all) DestroyWindow(b.wnd); }
   if (mode == PP_OFF) return;
-  std::vector<HWND> tops;
-#ifdef _WIN32
-  EnumThreadWindows(GetCurrentThreadId(), [](HWND h, LPARAM p) -> BOOL { ((std::vector<HWND> *)p)->push_back(h); return TRUE; }, (LPARAM)&tops);
-#else
-  EnumWindows([](HWND h, LPARAM p) -> BOOL { ((std::vector<HWND> *)p)->push_back(h); return TRUE; }, (LPARAM)&tops);
-#endif
+  const std::vector<HWND> tops = topWindows();
   for (HWND w : tops) if (w != g_wnd) eachChain(w, 0, [](HWND chain) {
     if (mode == PP_REPLACE) {                                   // stays in place when the setting changes: another extension may have hooked in after us
       if (!g_chains.count(chain)) { g_chains[chain] = NULL; g_chains[chain] = setProc(chain, chainProc); if (!g_chains[chain]) g_chains.erase(chain); }
