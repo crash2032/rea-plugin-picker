@@ -533,7 +533,7 @@ struct View {
   int W = 0, H = 0; double doc = 0, stripH = 0;
   Spring scroll, reveal, zoom, lens, plate, plateY; double wheelW = 13; bool scrolling = false; double scrollT = 0;
   ItemP hover, sel, pressed, dragged, menuItem; POINT downAt = { 0, 0 }, mouse = { -1, -1 };
-  bool closing = false, popup = false, dirty = true, gearHot = false, scanHot = false, ghost = false; double born = 0, last = 0, lostAt = 0;
+  bool closing = false, popup = false, dirty = true, gearHot = false, scanHot = false, swapHot = false, ghost = false; double born = 0, last = 0, lostAt = 0;
   str target, said, tagName, tagInfo, label, scanText; double sayUntil = 0, plateX = 0, plateW = 0;
   struct Label { str key, name; Spring x, y, size, a, lit; double w; bool alive; }; std::vector<Label> labels;
   std::unique_ptr<LICE_SysBitmap> fb; LICE_MemBitmap clear, dark;
@@ -661,7 +661,7 @@ static void buildStrip(bool animated)
   const double gap = 28 * S, nf = 16 * S, bf = 25 * S; double sum = 0;
   auto room = [&](const str &n) { return widthOf(n, nf, false) + gap; };
   for (auto &e : every) sum += room(e.second);
-  const int n = std::max(1, (int)ceil(sum / std::max(100. * S, v.W - 220 * S)));
+  const int n = std::max(1, (int)ceil(sum / std::max(100. * S, v.W - (v.data.text("switch").empty() ? 220 : 300) * S)));
   std::vector<std::vector<std::pair<str, str>>> lines(1); double lw = 0;
   for (auto &e : every) { if (!lines.back().empty() && lw + room(e.second) / 2 > sum / n && (int)lines.size() < n) { lines.emplace_back(); lw = 0; } lines.back().push_back(e); lw += room(e.second); }
   const double lh = 31 * S; v.stripH = lines.size() * lh + 16 * S;
@@ -729,12 +729,14 @@ static ItemP itemAt(double x, double y)
 }
 static bool overGear(double x, double y) { return x > g_v->W - 100 * S && y > 10 * S && y < 44 * S; }
 static bool overScan(double x, double y) { return !g_v->scanText.empty() && x > g_v->W - 118 * S - widthOf(g_v->scanText, 13 * S, false) - 8 * S && x < g_v->W - 104 * S && y > 10 * S && y < 44 * S; }
+static str swapText() { return g_v->data.text("switch"); }
+static bool overSwap(double x, double y) { const str t = swapText(); return !t.empty() && x > g_v->W - 26 * S - widthOf(t, 13 * S, false) && y > g_v->H - 44 * S; }
 static void hoverAt(double x, double y)
 {
   View &v = *g_v;
   if (v.scrolling || v.pressed || v.dragged || v.closing || v.popup) return;
   const str hot = stripAt(x, y); if (hot != v.hot) { v.hot = hot; paintStrip(); wake(); }
-  const bool g = overGear(x, y), c = overScan(x, y); if (g != v.gearHot || c != v.scanHot) { v.gearHot = g; v.scanHot = c; v.dirty = true; wake(); }
+  const bool g = overGear(x, y), c = overScan(x, y), o = overSwap(x, y); if (g != v.gearHot || c != v.scanHot || o != v.swapHot) { v.gearHot = g; v.scanHot = c; v.swapHot = o; v.dirty = true; wake(); }
   ItemP p = !hot.empty() || y < 70 * S ? nullptr : itemAt(x, y);
   if (p == v.hover || (!p && v.hover == v.sel && v.sel)) return;
   endHover();
@@ -912,6 +914,7 @@ static void describe()                                          // what is on th
   const bool told = now() < v.sayUntil;
   drawText(told ? v.said : v.target, mid, 57 * S, 14 * S, false, (told ? 1 : .72) * rv, true, 1);
   drawText("Settings", v.W - 18 * S, 27 * S, 13 * S, false, (v.gearHot ? 1 : .65) * rv, true, 2);
+  drawText(swapText(), v.W - 18 * S, v.H - 27 * S, 13 * S, false, (v.swapHot ? 1 : .65) * rv, true, 2);      // Settings in the top corner, this one in the bottom corner
   drawText(v.scanText, v.W - 110 * S, 27 * S, 13 * S, false, (v.scanHot ? 1 : .65) * rv, true, 2);
   for (Item *p : top) if (p->z >= 100) drawItem(*p, rv, v.zoom.v);
   if (v.plate.v > .01) {
@@ -1070,6 +1073,7 @@ static void mouseDown(int x, int y)
   v.downAt.x = x; v.downAt.y = y;
   const str c = stripAt(x, y); if (!c.empty()) { choose(c); v.downAt.x = -9999; return; }
   if (overGear(x, y)) { emit("settings"); v.downAt.x = -9999; return; }
+  if (overSwap(x, y)) { emit("switch"); v.downAt.x = -9999; return; }
   if (overScan(x, y)) { emit("scan"); v.downAt.x = -9999; return; }
   v.pressed = itemAt(x, y); SetCapture(g_wnd);
   if (v.pressed && v.hover != v.pressed) { endHover(); lift(v.pressed, true); }
@@ -1259,6 +1263,7 @@ bool PPViewRefresh(const char *file)
   for (ItemP &p : d.items) { auto i = old.find(p->uid); if (i == old.end()) continue; Item &o = *i->second; p->x = o.x; p->y = o.y; p->s = o.s; p->a = o.a; p->shown = o.shown; if (o.ver == p->ver && o.has == p->has) { p->src = o.src; p->tile = o.tile; p->tw = o.tw; p->th = o.th; } }
   v.data = d; v.target = d.opt["target"]; bool any = false; for (ItemP &p : v.data.items) if (p->hidden) any = true;
   if (v.filter == "hidden" && !any) v.filter = "all";
+  if (v.filter != "all" && v.filter != "fav" && v.filter != "recent" && v.filter != "hidden" && !has(d.inst, v.filter) && !has(d.fx, v.filter)) v.filter = "all";      // the category is gone
   layoutAll(true, true); return true;
 }
 const char *PPViewEvent() { static str s; if (g_events.empty()) return ""; s = g_events.front(); g_events.pop_front(); return s.c_str(); }
@@ -1377,9 +1382,9 @@ const char *PPCaptureBridged(const char *name, int any, const char *big, const c
     return TRUE;
   }, (LPARAM)&q);
   HWND h = !q.named.empty() ? q.named[0] : any && q.all.size() == 1 ? q.all[0] : 0;
-  return h ? PPCapture((void *)h, big, small) : "none";
+  return !h ? "nowindow" : !big || !*big ? "found" : PPCapture((void *)h, big, small);
 #else
-  return "none";
+  return "nowindow";
 #endif
 }
 

@@ -12,7 +12,8 @@ void PPViewPreload(const char *itemsFile);       // read thumbnails into memory 
 const char *PPViewDebug(const char *command);    // used by the tests
 void PPViewInit(void *mainWindow);
 
-// Windows: picture of a bridged plugin, whose window belongs to another process. name: part of the title; any: 1 takes the only such window whatever its title
+// Windows: picture of a bridged plugin, whose window belongs to another process. name: part of the title; any: 1 takes the only such window
+// whatever its title. Without a file name it only looks for the window: "found" or "nowindow"
 const char *PPCaptureBridged(const char *name, int any, const char *big, const char *small);
 // Any picture file as the preview of a plugin; "ok width height" or "fail"
 const char *PPSetPicture(const char *file, const char *big, const char *small);

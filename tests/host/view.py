@@ -2,7 +2,7 @@
 import os,sys,random
 d,pre,out=sys.argv[1:4]; random.seed(3)
 FX="EQ|Analog EQ|Compressor|Multiband|Limiter|Clipper|Transient Shaper|Gate|De-Esser|Channel Strip|Preamp|Saturation|Tape|Lo-Fi|Distortion|Amp Sim|Enhancer|Spectral|Mastering|Vocal|Pitch|Delay|Reverb|Modulation|Filter|Stereo|Utility".split('|')
-L=["O\tthumb\t120","O\tcrop\t54","O\tdim\t72","O\tnames\t0","O\tblur\t0","O\tmissing\t1","O\ttarget\tAdd to: 1 · Vocal","C\tinst\tInstruments","C\tfx\t"+"|".join(FX),"C\tallinst\tInstruments","C\tallfx\t"+"|".join(FX)]
+L=["O\tthumb\t120","O\tcrop\t54","O\tdim\t72","O\tnames\t0","O\tblur\t0","O\tmissing\t1","O\ttarget\tAdd to: 1 · Vocal","O\tswitch\tShow Folders","C\tinst\tInstruments","C\tfx\t"+"|".join(FX),"C\tallinst\tInstruments","C\tallfx\t"+"|".join(FX)]
 import struct
 P=[]
 for f in sorted(os.listdir(d)):

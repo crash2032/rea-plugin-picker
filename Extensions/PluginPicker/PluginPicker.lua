@@ -128,6 +128,7 @@ end
 
 local plain = {
   close = function() close(true); finish() end,
+  switch = function() C.switch_source(); refresh() end,
   settings = function() close(true); finish(); C.run("PluginPicker_Settings.lua") end,
   scan = function() close(true); finish(); C.run("PluginPicker_Scan.lua") end,
 }
@@ -152,8 +153,10 @@ local function capture()
     if r.time_precise() < job.t then return false end
     local fx = -1
     for i = 0, r.TrackFX_GetCount(job.tr) - 1 do if r.TrackFX_GetFXGUID(job.tr, i) == job.guid then fx = i end end
-    if fx < 0 or not r.TrackFX_GetFloatingWindow(job.tr, fx) then return true end
-    C.capture_start(job.p, r.TrackFX_GetFloatingWindow(job.tr, fx))
+    if fx < 0 then return true end
+    local win = r.TrackFX_GetFloatingWindow(job.tr, fx)
+    if not win and not C.can_bridge then return true end
+    C.capture_start(job.p, win, not win and "take" or nil)
     job.started = true
     return false
   end

@@ -42,6 +42,7 @@ local proj, home, track, step, cur, fx, t0, timer
 local ok_n, fail, lastimg = 0, {}, nil
 local started, want_shot, shown
 local look, tries = 0, 0                            -- next look for the window of a bridged plugin; empty pictures in a row
+local bridged                                      -- the plugin has its window in another process
 
 local function finish_project()
   if proj and r.ValidatePtr(proj, "ReaProject*") then
@@ -78,7 +79,7 @@ end
 
 local function failed(why)
   if manual then
-    if step == "shot" then note, step = "Capture failed. Make sure the plugin window is open and try again.", "settle"
+    if step == "shot" then note, step = "Capture failed. Make sure the plugin window is open and try again.", bridged and "bridged" or "settle"
     else drop_fx(); finish_project(); state = "loadfail" end
     return
   end
@@ -108,40 +109,39 @@ local function work()
     fx = C.add_fx(track, cur, -1)
     if fx < 0 then failed("failed to load"); return end
     r.TrackFX_Show(track, fx, 3)
-    t0, step, look, tries = r.time_precise(), "window", 0, 0
+    t0, step, look, tries, bridged = r.time_precise(), "window", 0, 0, false
   elseif step == "window" then
     if r.TrackFX_GetFloatingWindow(track, fx) then timer, step = now + cfg.delay / 10, "settle"
-    elseif now - t0 > 1.5 and now > look and C.capture_bridged(cur, true) then timer, step = now + cfg.delay / 10, "bridged"
-    elseif now - t0 > 10 then failed("no window")
-    elseif now > look then look = now + .5 end
-  elseif step == "bridged" then                    -- its window is there: a second picture after the usual delay
-    if manual then
-      if want_shot then
-        want_shot = false
-        note = C.capture_bridged(cur, true) and "Preview updated. Capture again or press Done." or "The plugin window was not found."
-        lastimg, shown = cur, nil
-      end
-    elseif now >= timer then C.capture_bridged(cur, true); done_one() end
+    elseif C.can_bridge and now - t0 > .7 and now > look then C.capture_start(cur, nil, "look"); step = "look"
+    elseif now - t0 > 12 then failed("no window") end
+  elseif step == "look" then
+    local s = C.capture_poll()
+    if s == "found" then bridged = true; timer, step = now + cfg.delay / 10, "bridged"
+    elseif s == "noperm" then drop_fx(); finish_project(); state = "noperm"
+    elseif s then look, step = now + .4, "window" end
+  elseif step == "bridged" then
+    if manual and want_shot or not manual and now >= timer then
+      want_shot = false
+      note = "Capturing..."; C.capture_start(cur, nil, "take"); step = "shot"
+    end
   elseif step == "settle" then
     if manual then
       if want_shot then
         want_shot = false
-        if C.capture_bridged(cur) then lastimg, shown = cur, nil; note = "Preview updated. Capture again or press Done."
-        elseif r.TrackFX_GetFloatingWindow(track, fx) then tries = 0; note = "Capturing..."; C.capture_start(cur, r.TrackFX_GetFloatingWindow(track, fx)); step = "shot"
+        if r.TrackFX_GetFloatingWindow(track, fx) then tries = 0; note = "Capturing..."; C.capture_start(cur, r.TrackFX_GetFloatingWindow(track, fx)); step = "shot"
         else r.TrackFX_Show(track, fx, 3); note = "The plugin window was closed. It is open again: press Capture when ready." end
       end
-    elseif now >= timer and C.capture_bridged(cur) then done_one()
     elseif now >= timer then C.capture_start(cur, r.TrackFX_GetFloatingWindow(track, fx)); step = "shot" end
   elseif step == "shot" then
     local s = C.capture_poll()
     if s == "ok" and manual then
       cur.mem.status = nil; C.save_db()
-      lastimg, shown, step = cur, nil, "settle"
+      lastimg, shown, step = cur, nil, bridged and "bridged" or "settle"
       note = "Preview updated. Capture again or press Done."
     elseif s == "ok" then done_one()
     elseif s == "noperm" then drop_fx(); finish_project(); state = "noperm"
-    elseif s == "blank" and not manual and now - t0 < 10 then timer, step = now + .5, "settle"       -- slow to load: look again
-    elseif s == "blank" and tries < 6 then tries = tries + 1; C.capture_start(cur, r.TrackFX_GetFloatingWindow(track, fx))
+    elseif s == "blank" and not manual and now - t0 < 10 then timer, step = now + .5, bridged and "bridged" or "settle"       -- slow to load: look again
+    elseif s == "blank" and tries < 6 then tries = tries + 1; C.capture_start(cur, r.TrackFX_GetFloatingWindow(track, fx), bridged and "take" or nil)
     elseif s then failed("capture failed") end
   end
 end

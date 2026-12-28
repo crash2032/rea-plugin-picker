@@ -203,7 +203,7 @@ static NSSize sizeOf(NSString *s, NSFont *f) { NSSize z = [s sizeWithAttributes:
 @property PPGlass *glass;
 @property NSString *filter, *query, *latin;
 @property PPItem *hover, *sel, *pressed, *dragged;
-@property CATextLayer *search, *target, *tagName, *tagInfo, *gear, *scan;
+@property CATextLayer *search, *target, *tagName, *tagInfo, *gear, *scan, *swap;
 @property CALayer *plate, *caret, *lens;
 @property double thumb, stripH, pinch;
 @property BOOL closing, busy, scrolling;
@@ -394,7 +394,7 @@ static NSWindow *g_main;
   double sum = 0;
   double (^room)(NSString *) = ^double(NSString *k) { return sizeOf(title[k] ?: k, nf).width + gap; };     // the same line breaks whatever is selected
   for (NSString *c in every) sum += room(c);
-  const int n = MAX(1, (int)ceil(sum / (W - 220)));
+  const int n = MAX(1, (int)ceil(sum / (W - ([d.opt[@"switch"] length] ? 300 : 220))));
   NSMutableArray<NSMutableArray *> *lines = [NSMutableArray array];
   NSMutableArray *line = [NSMutableArray array]; double lw = 0;
   for (NSString *c in every) {
@@ -505,6 +505,8 @@ static int score(PPItem *p, NSString *q)
   _target = makeText(@"", [NSFont systemFontOfSize:14], gray(1, .72), s); _target.alignmentMode = kCAAlignmentCenter;
   _gear = makeText(@"Settings", [NSFont systemFontOfSize:13], gray(1, .65), s); _gear.alignmentMode = kCAAlignmentRight;
   _scan = makeText(@"", [NSFont systemFontOfSize:13], gray(1, .65), s); _scan.alignmentMode = kCAAlignmentRight;
+  _swap = makeText(@"", [NSFont systemFontOfSize:13], gray(1, .65), s); _swap.alignmentMode = kCAAlignmentRight;
+  _swap.frame = CGRectMake(W - 138, b.size.height - 36, 120, 18);      // Settings in the top corner, this one in the bottom corner
   _caret = [CALayer layer]; _caret.backgroundColor = NSColor.controlAccentColor.CGColor; _caret.cornerRadius = 1; _caret.opacity = 0;
   _lens = [CALayer layer];
   NSImage *icon = nil;
@@ -519,7 +521,7 @@ static int score(PPItem *p, NSString *q)
   _tagName = makeText(@"", [NSFont systemFontOfSize:15 weight:NSFontWeightSemibold], gray(1, 1), s);
   _tagInfo = makeText(@"", [NSFont systemFontOfSize:12], gray(1, .65), s);
   [_plate addSublayer:_tagName]; [_plate addSublayer:_tagInfo];
-  for (CALayer *l in @[ _lens, _search, _caret, _target, _gear, _scan ]) { l.shadowOpacity = l == _caret ? 0 : .7; l.shadowRadius = 3; l.shadowOffset = CGSizeMake(0, 1); [g addSublayer:l]; }
+  for (CALayer *l in @[ _lens, _search, _caret, _target, _gear, _scan, _swap ]) { l.shadowOpacity = l == _caret ? 0 : .7; l.shadowRadius = 3; l.shadowOffset = CGSizeMake(0, 1); [g addSublayer:l]; }
   [g addSublayer:_plate];
 
   [self addTrackingArea:[[NSTrackingArea alloc] initWithRect:NSZeroRect options:NSTrackingMouseMoved | NSTrackingMouseEnteredAndExited | NSTrackingActiveAlways | NSTrackingInVisibleRect owner:self userInfo:nil]];
@@ -538,7 +540,7 @@ static int score(PPItem *p, NSString *q)
   missing = MIN(missing, (int)[_data num:@"missing"]);
   const double W = self.bounds.size.width;
   const BOOL typing = _query.length > 0;
-  quiet(^{ self.search.string = self.query; self.scan.string = missing ? [NSString stringWithFormat:@"Capture previews: %d", missing] : @""; });
+  quiet(^{ self.search.string = self.query; self.swap.string = self.data.opt[@"switch"] ?: @""; self.scan.string = missing ? [NSString stringWithFormat:@"Capture previews: %d", missing] : @""; });
   const double qw = sizeOf(_query, [NSFont systemFontOfSize:22 weight:NSFontWeightSemibold]).width;
   quiet(^{ self.caret.frame = CGRectMake((W + qw) / 2 + 3, 18, 2, 24); });
   smooth(.2, ^{ self.lens.opacity = typing ? 0 : 1; self.caret.opacity = typing ? 1 : 0; });
@@ -843,14 +845,20 @@ static int score(PPItem *p, NSString *q)
   for (PPItem *i in _data.items) if (i.on && CGRectContainsPoint(CGRectInset(i.frame, -5, -5), p)) return i;
   return nil;
 }
+- (BOOL)overSwap:(NSPoint)r
+{
+  if (![_swap.string length]) return NO;
+  const double w = sizeOf(_swap.string, [NSFont systemFontOfSize:13]).width;
+  return CGRectContainsPoint(CGRectMake(CGRectGetMaxX(_swap.frame) - w - 8, _swap.frame.origin.y - 8, w + 16, 34), r);
+}
 - (void)hoverAt:(NSPoint)w
 {
   if (_scrolling || _pressed || _dragged || _closing || _popup) return;
   const NSPoint r = [self convertPoint:w fromView:nil];
   NSString *hot = [_strip at:[_strip convertPoint:w fromView:nil]];
   if (hot != _strip.hot && ![hot isEqual:_strip.hot]) { _strip.hot = hot; [_strip paint]; }
-  const BOOL g = CGRectContainsPoint(CGRectInset(_gear.frame, -8, -8), r), c = CGRectContainsPoint(CGRectInset(_scan.frame, -8, -8), r);
-  smooth(.15, ^{ self.gear.foregroundColor = gray(1, g ? 1 : .65).CGColor; self.scan.foregroundColor = gray(1, c ? 1 : .65).CGColor; });
+  const BOOL g = CGRectContainsPoint(CGRectInset(_gear.frame, -8, -8), r), c = CGRectContainsPoint(CGRectInset(_scan.frame, -8, -8), r), o = [self overSwap:r];
+  smooth(.15, ^{ self.swap.foregroundColor = gray(1, o ? 1 : .65).CGColor; self.gear.foregroundColor = gray(1, g ? 1 : .65).CGColor; self.scan.foregroundColor = gray(1, c ? 1 : .65).CGColor; });
   PPItem *p = hot || r.y < 70 ? nil : [self itemAt:[_doc convertPoint:w fromView:nil]];
   if (p == _hover) return;
   if (!p && _hover == _sel && _sel) return;       // the best match stays marked until another plugin is pointed at
@@ -882,6 +890,7 @@ static int score(PPItem *p, NSString *q)
 {
   const NSPoint r = [self convertPoint:e.locationInWindow fromView:nil];
   if (CGRectContainsPoint(CGRectInset(_gear.frame, -8, -8), r)) { emit(@"settings"); return; }
+  if ([self overSwap:r]) { emit(@"switch"); return; }
   if ([_scan.string length] && CGRectContainsPoint(CGRectInset(_scan.frame, -8, -8), r)) { emit(@"scan"); return; }
   _downAt = e.locationInWindow;
   _pressed = [self itemAt:[_doc convertPoint:e.locationInWindow fromView:nil]];
@@ -1119,6 +1128,9 @@ bool PPViewRefresh(const char *file)
   }
   for (PPItem *o in r.data.items) if (o.tile) quiet(^{ [o.tile removeFromSuperlayer]; });
   r.data = d;
+  NSArray *own = @[ @"all", @"fav", @"recent", @"hidden" ];
+  if (![own containsObject:r.filter] && ![d.instCats containsObject:r.filter] && ![d.fxCats containsObject:r.filter]) r.filter = @"all";      // the category is gone
+  [r texts];
   [r layoutAll:YES keep:YES];
   return true;
 }
@@ -1412,7 +1424,7 @@ const char *PPViewDebug(const char *cmd)
 
 // Previews are taken by capture.sh on macOS.
 const char *PPCapture(void *, const char *, const char *) { return "fail"; }
-const char *PPCaptureBridged(const char *, int, const char *, const char *) { return "none"; }
+const char *PPCaptureBridged(const char *, int, const char *, const char *) { return "nowindow"; }
 const char *PPSetPicture(const char *file, const char *big, const char *small)
 {
   static char out[64];

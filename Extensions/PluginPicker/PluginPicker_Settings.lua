@@ -74,6 +74,7 @@ function page.categories(x, y, w)
   if cfg.folders == 1 then
     rows[3] = { label = "Include REAPER categories", sub = "Off: only your folders. Plugins outside of them are under Other", toggle = "native", after = sources }
   end
+  rows[#rows+1] = { label = "Button for folders in the picker", sub = "Bottom right: switches between your folders and REAPER's categories. It is there when you have folders", toggle = "switch", after = changed }
   y = U.group(x, y, w, "Categories in the picker", rows, cfg.folders == 1 and "Plugins you put into a folder yourself are shown even when their format or Built-in plugins is off." or nil)
   if cfg.catmode == 1 then
     local off, rows, any, every = C.hidden_cats(), {}, false, true

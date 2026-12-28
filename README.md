@@ -44,7 +44,7 @@ On macOS allow REAPER in System Settings → Privacy & Security → Screen Recor
 Categories are the ones REAPER has for your plugins. Instruments share one category, plugins without a category are under Other.
 
 - **Choose what to show**: Settings → Categories → Show → Only selected, then switch categories on and off. All still shows every plugin
-- **User folders**: Settings → Categories → Include User Folders shows the folders of REAPER's FX browser as categories, smart folders too. Turn off Include REAPER categories to have only your folders. Folders themselves are edited in REAPER's FX browser, FX chains in them are not shown
+- **User folders**: Settings → Categories → Include User Folders shows the folders of REAPER's FX browser as categories, smart folders too. Turn off Include REAPER categories to have only your folders. **Show Folders** at the bottom right of the picker switches between the two at any time, Settings can hide it. Folders themselves are edited in REAPER's FX browser, FX chains in them are not shown
 - **Manage categories**: Settings → Categories → Manage, or Extensions → Plugin Picker → Manage categories. Left the categories, in the middle the plugins of the selected one, right all plugins with a search field
   - Drag plugins from the right into the middle, or onto any category. Drag them out of the middle to remove or move them
   - Hold Cmd (Ctrl on Windows and Linux) or Shift to select several
@@ -75,7 +75,7 @@ Extensions → Plugin Picker → Settings. Previews, favorites and your category
 
 The picker does not touch REAPER's plugin list while REAPER starts. The first opening after a start shows the list of the last session at once and updates it a moment later. On the very first run REAPER reads all plugins, which can take a while with a large collection.
 
-If a plugin cannot be captured, right-click it in the picker → Choose Picture. Pictures you chose stay when you recapture all previews. On Windows the window of a 32-bit or bridged plugin is captured too, whether it is embedded in REAPER or not.
+If a plugin cannot be captured, right-click it in the picker → Choose Picture. Pictures you chose stay when you recapture all previews. Bridged plugins (Intel plugins on Apple silicon, 32-bit plugins) are captured on macOS and Windows although their window does not belong to REAPER.
 
 ReaPack says "Checksum mismatch" with nothing after "Actual:" on Linux: update to 1.5.1 (Extensions → ReaPack → Synchronize packages). ReaPack 1.2.6 cannot calculate checksums with OpenSSL 3, the files themselves were fine.
 

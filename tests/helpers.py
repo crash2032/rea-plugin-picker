@@ -11,6 +11,10 @@ def wire(s,status='ok'):
     def ex(c):
         if 'capture.sh' in c:
             j=open(s.res+'/Data/PluginPicker/job.txt').read().split('\n')
+            if j[4]:                                              # a bridged plugin: "look", then "take"
+                s.modes=getattr(s,'modes',[])+[j[4]]
+                if not s.bridged or len(s.modes)<s.bridged[0]: open(j[3],'w').write('nowindow\n'); return
+                if j[4]=='look': open(j[3],'w').write('found\n'); return
             if status=='ok': fakeimg(j[0],j[2],j[1])
             open(j[3],'w').write(status+(' 600 400' if status=='ok' else ' 0 0 0')+'\n')
     s.onexec=ex; s.shoot=lambda b,q: fakeimg(b,q,b)

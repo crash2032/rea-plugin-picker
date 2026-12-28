@@ -236,7 +236,7 @@ static void *va_label(void **a, int n)   { if (n >= 1) PPViewDragLabel(ARG(0)); 
 static void *va_preload(void **a, int n) { if (n >= 1) PPViewPreload(ARG(0)); return 0; }
 static void *va_capture(void **a, int n) { return (void *)(n >= 3 ? PPCapture(a[0], ARG(1), ARG(2)) : "fail"); }
 static void *va_debug(void **a, int n)   { return (void *)(n >= 1 ? PPViewDebug(ARG(0)) : ""); }
-static void *va_bridged(void **a, int n) { return (void *)(n >= 4 ? PPCaptureBridged(ARG(0), (int)(INT_PTR)a[1], ARG(2), ARG(3)) : "none"); }
+static void *va_bridged(void **a, int n) { return (void *)(n >= 4 ? PPCaptureBridged(ARG(0), (int)(INT_PTR)a[1], ARG(2), ARG(3)) : "nowindow"); }
 static void *va_picture(void **a, int n) { return (void *)(n >= 3 ? PPSetPicture(ARG(0), ARG(1), ARG(2)) : "fail"); }
 static void *va_exists(void **a, int n)  { return (void *)(INT_PTR)(n >= 1 && path_exists(ARG(0)) ? 1 : 0); }
 static void *va_reload(void **, int)     { return (void *)(INT_PTR)(reload_categories() ? 1 : 0); }

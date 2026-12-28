@@ -195,7 +195,12 @@ v=cats(native='0'); f=v['fx']; assert f['Alpha']['cats']=='My EQs|dynamics|2nd' 
 q.ext.update(folders='0',native='1'); q.ext['page']='categories'; q.run('PluginPicker_Settings.lua'); q.step(3); assert not q.sees('Include REAPER categories'); q.hit('Include User Folders'); q.step(2); assert q.ext['folders']=='1'; q.hit('Include REAPER categories'); assert q.ext['native']=='0'; q.shot('/tmp/folders.png')
 q.pick('Only selected'); q.hit('All categories'); q.step(2); q.hit('My EQs   2'); q.keys=[27]; q.step(2); v=read_view(D+'view.tsv'); assert 'My EQs' not in v['cats']['fx'] and 'Smart' in v['cats']['fx'] and v['fx']['Echo']['cats']=='My EQs'
 q.run(P); q.step(16); q.events.append('cat\t'+q.view['fx']['Echo']['uid']+'\tMine'); q.step(3); assert q.view['fx']['Echo']['cats']=='Mine|My EQs' and 'Mine' in q.view['cats']['allfx']
-os.remove('/tmp/rp/reaper-fxfolders.ini')
+# the button in the corner of the picker: folders, categories, and off
+q.ext.update(folders='0',native='1',catmode='0'); q.events.append('close'); q.step(3); q.run(P); q.step(16); assert q.view['opt']['switch']=='Show Folders' and 'EQ' in q.view['cats']['fx']
+q.events.append('switch'); q.step(3); assert q.open and (q.ext['folders'],q.ext['native'])==('1','0') and q.view['opt']['switch']=='Show Categories' and q.view['cats']['fx']==['2nd','dynamics','Mine','Moved / here','My EQs','Smart'],q.view['cats']
+q.events.append('switch'); q.step(3); assert (q.ext['folders'],q.ext['native'])==('0','1') and 'My EQs' not in q.view['cats']['fx']; q.ext['folders']='1'; q.events.append('close'); q.step(3); q.run(P); q.step(16); assert q.view['opt']['switch']=='Show Folders'      # both: folders first
+q.events.append('close'); q.step(3); q.ext['page']='categories'; q.run('PluginPicker_Settings.lua'); q.step(3); q.hit('Button for folders in the picker'); assert q.ext['switch']=='0'; q.keys=[27]; q.step(2); q.run(P); q.step(16); assert q.view['opt']['switch']==''; q.ext.pop('switch')
+os.remove('/tmp/rp/reaper-fxfolders.ini'); q.events.append('close'); q.step(3); q.run(P); q.step(16); assert q.view['opt']['switch']==''
 # 32-bit and bridged plugins: names, a window outside of REAPER, a window that never comes
 def scan(fx,system='Win64',steps=700,**k):
     install(); q=Sim(vw=2880,vh=1800); q.system=system; wire(q); q.fx=fx; q.tried=[]; q.ext.update(vst2='1'); q.projects=['P0']; q.cur=0
@@ -205,9 +210,15 @@ def row(n): return next((l.rstrip('\n').split('\t') for l in open(D+'plugins.tsv
 OLD=('VST: Old (Maker) (x86)','old.dll')
 q=scan([OLD]); m=row('old__maker'); assert m and m[7]=='' and m[8:10]==['600','400'] and os.path.exists(T+'old__maker.png'),m
 q=scan([OLD],failwin=True,bridged=(3,None)); m=row('old__maker'); assert m[7]=='' and m[8:10]==['500000','300000'] and not hasattr(q,'captured') and q.sees('Done'),m
-q=scan([OLD],bridged=(1,'Old')); m=row('old__maker'); assert m[8]=='500000' and not hasattr(q,'captured')      # the window in REAPER holds only a button then
+q=scan([OLD],bridged=(1,'Old')); m=row('old__maker'); assert m[8]=='600' and not hasattr(q,'looks')      # embedded in the window of REAPER
 q=scan([OLD],failwin=True); assert row('old__maker')[7]=='failed' and q.sees('Old: no window'),row('old__maker')
 q=scan([OLD],failwin=True,bridged=(1,None),system='Other'); assert row('old__maker')[7]=='failed' and not hasattr(q,'looks')
+q=scan([OLD],failwin=True,bridged=(3,None),system='macOS-arm64'); m=row('old__maker'); assert m[7]=='' and m[8:10]==['600000','400000'] and q.modes==['look']*3+['take'],(m,q.modes)
+# added from the picker, and "Update Preview", which waits for Capture
+for system in ('macOS-arm64','Win64'):
+    q=Sim(vw=2880,vh=1800); q.system=system; wire(q); q.fx=[OLD]; q.ext.update(vst2='1',stock='1'); q.failwin=True; q.bridged=(1,None); q.tracks=[q.track('V')] if hasattr(q,'track') else q.tracks; [os.remove(T+f) for f in os.listdir(T)]; open(D+'plugins.tsv','w').write('')
+    q.run(P); q.step(16); q.events.append('add\told__maker\t0'); q.step(200); assert os.path.exists(T+'old__maker.png') and row('old__maker')[8] in ('600000','500000') and row('old__maker')[5]=='1',row('old__maker')
+    q.ext['retake']='old__maker'; q.projects=['P0']; q.cur=0; q.run('PluginPicker_Scan.lua'); q.step(120); v=row('old__maker')[10]; assert q.sees('Capture'),q.words[-1]; q.hit('Capture'); q.step(40); assert int(row('old__maker')[10])==int(v)+1 and q.sees('Preview updated. Capture again or press Done.')
 NEW=('VST: Old (Maker)','old.dll'); q=scan([NEW,OLD]); assert q.tried==['VST: Old (Maker)'],q.tried
 # not found by its name: other names, and only when it is the same file
 q=scan([OLD,('VST: Old School (Maker)','other.dll')][:1],fails={OLD[0]},fuzzy={'VST2:Old (Maker)':OLD[0]}); assert q.tried[:3]==[OLD[0],'old.dll','VST2:Old (Maker)'] and row('old__maker')[8]=='600',q.tried

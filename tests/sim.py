@@ -132,7 +132,8 @@ class Sim:
         shutil.copy(f,b); shutil.copy(f,q); return 'ok 800 400'
     def r_PluginPicker_CaptureBridged(s,n,a,b,q):
         s.looks=getattr(s,'looks',0)+1
-        if not s.bridged or s.looks<s.bridged[0] or not (s.bridged[1]==n or a and not s.bridged[1]): return 'none'
+        if not s.bridged or s.looks<s.bridged[0] or not (s.bridged[1]==n or a and not s.bridged[1]): return 'nowindow'
+        if not b: return 'found'
         s.shoot(b,q); return 'ok 500 300'
     def r_GetPlayState(s): return 0
     # ---- the overlay of the extension: remembers what it was given, hands out queued events

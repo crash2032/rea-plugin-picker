@@ -153,6 +153,7 @@ static void scenario()
   at(.4, [] { logf("right arrow: %s", dbg("state").c_str()); send(WM_KEYDOWN, VK_RETURN, FVIRTKEY); logf("Enter -> '%s'", event().c_str()); send(WM_KEYDOWN, VK_ESCAPE, FVIRTKEY); send(WM_KEYDOWN, VK_ESCAPE, FVIRTKEY); });
   at(.7, [] { logf("Esc twice: %s", dbg("state").c_str()); });
   at(.1, [] { int x, y; where("Massive", x, y); mouse(WM_MOUSEMOVE, x, y); mouse(WM_LBUTTONDOWN, x, y); mouse(WM_LBUTTONUP, x, y); logf("click -> '%s'", event().c_str()); });
+  at(.1, [] { RECT r; GetClientRect(overlay(), &r); const int x = r.right - 40, y = abs((int)(r.bottom - r.top)) - 27; mouse(WM_MOUSEMOVE, x, y); mouse(WM_LBUTTONDOWN, x, y); mouse(WM_LBUTTONUP, x, y); logf("folders button -> '%s'", event().c_str()); });
   at(.2, [] { mouse(WM_LBUTTONDOWN, 300, 74); mouse(WM_LBUTTONUP, 300, 74); logf("empty space -> '%s'", event().c_str()); viewClose(true); });
   at(.8, [] { logf("closed: %s, front is main: %d", isOpen() ? "no" : "yes", GetForegroundWindow() == g_main); });
   at(.2, [] { viewOpen(); });

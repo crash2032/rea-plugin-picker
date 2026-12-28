@@ -21,6 +21,7 @@ C.defaults = {
   crop = C.os == "mac" and 54 or 27,        -- points cut from the top of a captured window (on macOS it includes the title bar)
   catmode = 0,                              -- categories to show in the picker: 0 all, 1 without the ones switched off
   folders = 0,                              -- 1: the folders of REAPER's FX browser are categories too
+  switch = 1,                               -- a button in the picker that switches between folders and categories
   native = 1,                               -- with folders: 0 leaves out REAPER's own categories
   notrack = 0,                              -- click with no track selected: 0 does nothing, 1 adds a new track
   fxbutton = 1,                             -- FX windows: 0 no button, 1 a Picker button after Remove, 2 the Add button opens the picker
@@ -290,6 +291,15 @@ local function read_folders()
   end
   return out
 end
+-- The button at the bottom right of the picker: what it switches to, or "" when there is nothing to switch
+function C.switch_label()
+  if C.cfg.switch ~= 1 or #read_folders() == 0 then return "" end
+  return C.cfg.folders == 1 and C.cfg.native == 0 and "Show Categories" or "Show Folders"
+end
+function C.switch_source()
+  local folders = C.cfg.folders == 1 and C.cfg.native == 0 and 0 or 1
+  C.set("folders", folders); C.set("native", 1 - folders)
+end
 local function in_folder(f, p)
   if f.find then return smart(f.find, p.name) end
   return f.at[slashes(p.ident)] or p.fmt:match("^vst") and f.file[base(p.ident)]
@@ -419,6 +429,7 @@ function C.write_view(list, target, state)
   for _, k in ipairs({ "thumb", "crop", "dim", "names", "blur" }) do opt(k, C.cfg[k]) end
   opt("missing", missing)
   opt("target", target)
+  opt("switch", C.switch_label())
   for k, v in pairs(state or {}) do opt(k, v) end
   out[#out+1] = "C\tinst\t" .. clean(table.concat(inst, "|"))
   out[#out+1] = "C\tfx\t" .. clean(table.concat(fx, "|"))
@@ -723,16 +734,6 @@ local function pictured(p, w, h, scale)
   p.has = true
   m.ver = (m.ver or 0) + 1
 end
--- A bridged plugin has a window of its own, outside of REAPER, unless "Embed bridged UI" is on for it.
--- any: also when the title of the window does not tell which plugin it is. Returns true when there is a picture.
-function C.capture_bridged(p, any)
-  if C.os ~= "win" or not r.PluginPicker_CaptureBridged then return false end
-  local w, h = r.PluginPicker_CaptureBridged(p.title, any and 1 or 0, p.big, p.small):match("^ok (%d+) (%d+)")
-  if not w then return false end
-  pictured(p, w, h, 1000)
-  C.save_db()
-  return true
-end
 -- The user picks a picture file. Returns true, false when it could not be read, nil when nothing was chosen.
 function C.choose_picture(p)
   local ok, file = r.GetUserFileNameForRead("", "Picture for " .. p.disp .. " (PNG or JPG)", "")
@@ -748,18 +749,23 @@ function C.choose_picture(p)
 end
 
 -- Starts a background capture of the plugin window; poll with C.capture_poll().
-function C.capture_start(p, hwnd)
+-- A plugin that REAPER bridges (another processor type, or a process of its own) has no window in REAPER, unless "Embed
+-- bridged UI" is on for it: its window belongs to reaper_host. bridged: "look" only looks for that window, "take" takes the picture.
+C.can_bridge = C.os == "mac" or C.os == "win" and r.PluginPicker_CaptureBridged ~= nil
+function C.capture_start(p, hwnd, bridged)
   os.remove(DONE)
-  if C.os ~= "mac" then                            -- the extension does it at once
-    C.write(DONE, r.PluginPicker_Capture and hwnd and r.PluginPicker_Capture(hwnd, p.big, p.small) or "fail")
-    C.cap = { p = p, t = r.time_precise() }
+  C.cap = { p = p, t = r.time_precise(), bridged = bridged }
+  if C.os == "mac" then
+    C.write(JOB, table.concat({ bridged and p.title or p.disp, p.big, p.small, DONE, bridged or "" }, "\n") .. "\n")
+    r.ExecProcess("/bin/sh " .. C.shq(C.dir .. "capture.sh") .. " " .. C.shq(JOB), -1)
     return
   end
-  C.write(JOB, table.concat({ p.disp, p.big, p.small, DONE }, "\n") .. "\n")
-  r.ExecProcess("/bin/sh " .. C.shq(C.dir .. "capture.sh") .. " " .. C.shq(JOB), -1)
-  C.cap = { p = p, t = r.time_precise() }
+  local s                                          -- the extension does it at once
+  if bridged then s = C.can_bridge and r.PluginPicker_CaptureBridged(p.title, 1, bridged == "look" and "" or p.big, p.small) or "nowindow"
+  else s = r.PluginPicker_Capture and hwnd and r.PluginPicker_Capture(hwnd, p.big, p.small) or "fail" end
+  C.write(DONE, s)
 end
--- nil while running; then "ok", "noperm", "nowindow", "blank" (the plugin has not drawn anything yet), "fail" or "timeout"
+-- nil while running; then "ok", "found" (after "look"), "noperm", "nowindow", "blank" (the plugin has not drawn anything yet), "fail" or "timeout"
 function C.capture_poll()
   local cap = C.cap
   if not cap then return "fail" end
@@ -769,7 +775,7 @@ function C.capture_poll()
     os.remove(DONE)
     local st, w, h = s:match("^(%w+)%s*(%d*)%s*(%d*)")
     if st == "ok" then
-      pictured(cap.p, w, h, 1)
+      pictured(cap.p, w, h, cap.bridged and 1000 or 1)
       C.save_db()
     end
     return st or "fail"

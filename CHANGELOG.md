@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.2
+
+- Previews of bridged plugins on macOS too, such as Intel plugins on Apple silicon. On Windows their windows are found more reliably
+- A button at the bottom right of the picker switches between your folders and REAPER's categories. It is there when you have folders, Settings → Categories turns it off
+
 ## 1.5.1
 
 - Linux: installing with ReaPack no longer ends with "Checksum mismatch"
