@@ -95,7 +95,7 @@ function on.fav(p) p.mem.fav = p.mem.fav ~= 1 and 1 or nil; C.save_db(); refresh
 function on.hide(p) p.mem.hidden = p.mem.hidden ~= 1 and 1 or nil; C.save_db(); refresh() end
 function on.cat(p, c) p.mem.ucat = c; C.save_db(); refresh() end
 function on.auto(p) p.mem.ucat = nil; C.save_db(); refresh() end
-function on.delprev(p) os.remove(p.big); os.remove(p.small); refresh() end
+function on.delprev(p) os.remove(p.big); os.remove(p.small); p.mem.pic = nil; C.save_db(); refresh() end
 function on.custom(p, filter, offset, query)
   close(false)                             -- the question would open behind the overlay
   local ok, s = r.GetUserInputs("Category: " .. p.disp, 1, "Separate several with ;,extrawidth=160", table.concat(p.own, "; "))
@@ -104,6 +104,12 @@ function on.custom(p, filter, offset, query)
     for c in s:gmatch("[^,;|]+") do c = c:gsub("^%s+", ""):gsub("%s+$", ""); if c ~= "" then t[#t+1] = c end end
     if #t > 0 then p.mem.ucat = table.concat(t, "|"); C.save_db(); load_list() end
   end
+  write_view({ filter = filter, offset = offset, query = query })
+  r.PluginPicker_ViewOpen(FILE)
+end
+function on.picture(p, filter, offset, query)
+  close(false)                             -- as above
+  C.choose_picture(p)
   write_view({ filter = filter, offset = offset, query = query })
   r.PluginPicker_ViewOpen(FILE)
 end

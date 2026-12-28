@@ -199,6 +199,10 @@ static void scenario()
     send(WM_KEYDOWN, 'P', FVIRTKEY | FCONTROL);
 #endif
     logf("Ctrl+P in the open picker: %d, query: %s", g_runs - before, dbg("state").c_str()); });
+  at(.4, [] { auto pic = (const char *(*)(const char *, const char *, const char *))g_api["PluginPicker_SetPicture"]; auto br = (const char *(*)(const char *, int, const char *, const char *))g_api["PluginPicker_CaptureBridged"];
+    logf("chosen picture: %s", pic((g_out + "/cap.png").c_str(), (g_out + "/own.png").c_str(), (g_out + "/own_s.png").c_str())); logf("chosen picture, jpg: %s", pic((g_out + "/own.jpg").c_str(), (g_out + "/ownj.png").c_str(), (g_out + "/ownj_s.png").c_str()));
+    logf("chosen picture, not one: %s", pic(g_view.c_str(), (g_out + "/no.png").c_str(), (g_out + "/no_s.png").c_str()));
+    logf("bridged by name: %s", str(br("old one", 0, (g_out + "/br.png").c_str(), (g_out + "/br_s.png").c_str())).c_str()); logf("bridged, other name: %s", br("something", 0, (g_out + "/brx.png").c_str(), (g_out + "/brx_s.png").c_str())); logf("bridged, any: %s", br("something", 1, (g_out + "/bra.png").c_str(), (g_out + "/bra_s.png").c_str())); });
   at(.4, [] { auto reload = (bool (*)())g_api["PluginPicker_ReloadCategories"]; auto exists = (bool (*)(const char *))g_api["PluginPicker_Exists"];
     for (int i = 0; i < 2; i++) { const int ok = reload(); logf("categories, browser hidden: %d, left open: %d", ok, GetToggleCommandState(40271)); }
     Main_OnCommand(40271, 0); { const int ok = reload(); logf("categories, browser open: %d, left open: %d", ok, GetToggleCommandState(40271)); } Main_OnCommand(40271, 0);
@@ -219,6 +223,13 @@ static void bench()
 int main(int argc, char **argv)
 {
   int MW = 1366, MH = 760; if (getenv("PP_SIZE")) sscanf(getenv("PP_SIZE"), "%dx%d", &MW, &MH);
+#ifdef _WIN32
+  if (argc == 2 && !strcmp(argv[1], "--bridged")) {               // started as reaper_host32.exe: the window of a bridged plugin
+    WNDCLASSA c = {}; c.lpfnWndProc = plugProc; c.lpszClassName = "HostPlug"; RegisterClassA(&c);
+    CreateWindowA("HostPlug", "VST: Old One (Maker) (x86bridged)", WS_OVERLAPPEDWINDOW | WS_VISIBLE, 700, 350, 420, 300, NULL, NULL, NULL, NULL);
+    MSG m; while (GetMessage(&m, NULL, 0, 0) > 0) { TranslateMessage(&m); DispatchMessage(&m); } return 0;
+  }
+#endif
   if (argc < 4) return 1;
   g_view = argv[2]; g_out = argv[3]; g_dir = g_out + "/res"; g_log = fopen((g_out + "/log.txt").c_str(), "w");
   reaper_plugin_info_t rec = {}; rec.caller_version = REAPER_PLUGIN_VERSION; rec.Register = Register; rec.GetFunc = GetFunc;

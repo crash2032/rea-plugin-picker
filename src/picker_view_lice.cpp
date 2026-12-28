@@ -22,6 +22,10 @@
   #endif
   #include <windows.h>
   #include <windowsx.h>
+  #include <objidl.h>
+  #include <algorithm>
+  namespace Gdiplus { using std::min; using std::max; }
+  #include <gdiplus.h>
 #else
   #include "../WDL/swell/swell.h"
   #include <dlfcn.h>
@@ -1034,7 +1038,7 @@ static void menu(int x, int y)
   for (const str &n : p->inst ? v.data.allInst : v.data.allFx) put(c, n.c_str(), "cat\t" + n, has(p->cats, n));
   line(c); put(c, "Custom...", "custom", false); put(c, "Detect Automatically", "auto", false);
   { MENUITEMINFO i = { sizeof(MENUITEMINFO), }; i.fMask = MIIM_TYPE | MIIM_SUBMENU; i.fType = MFT_STRING; i.hSubMenu = c; i.dwTypeData = (char *)"Category"; InsertMenuItem(m, GetMenuItemCount(m), TRUE, &i); }
-  line(m); put(m, "Update Preview...", "retake", false); if (p->has) put(m, "Delete Preview", "delprev", false); put(m, p->hidden ? "Unhide" : "Hide", "hide", false);
+  line(m); put(m, "Update Preview...", "retake", false); put(m, "Choose Picture...", "picture", false); if (p->has) put(m, "Delete Preview", "delprev", false); put(m, p->hidden ? "Unhide" : "Hide", "hide", false);
   POINT at = { x, y }; ClientToScreen(g_wnd, &at);
   v.popup = true; const int r = TrackPopupMenu(m, TPM_RETURNCMD | TPM_NONOTIFY | TPM_LEFTALIGN | TPM_TOPALIGN, at.x, at.y, 0, g_wnd, NULL);
   DestroyMenu(m);
@@ -1043,7 +1047,7 @@ static void menu(int x, int y)
   if (r <= 0 || r >= (int)ev.size()) return;
   const str &e = ev[r];
   if (e == "add") emit("add\t%s\t0", p->uid.c_str());
-  else if (e == "retake" || e == "custom") emit("%s\t%s\t%s\t%.0f\t%s", e.c_str(), p->uid.c_str(), g_v->filter.c_str(), g_v->scroll.v, g_v->query.c_str());
+  else if (e == "retake" || e == "custom" || e == "picture") emit("%s\t%s\t%s\t%.0f\t%s", e.c_str(), p->uid.c_str(), g_v->filter.c_str(), g_v->scroll.v, g_v->query.c_str());
   else if (e.compare(0, 4, "cat\t") == 0) emit("cat\t%s\t%s", p->uid.c_str(), e.c_str() + 4);
   else emit("%s\t%s", e.c_str(), p->uid.c_str());
 }
@@ -1299,6 +1303,14 @@ static bool plain(const Frame &f, int top = 0)                  // one single co
   for (int y = top ? top + 2 : 0; y < f.h; y += 3) for (int x = 0; x < f.w - (top ? 3 : 0); x += 3) if ((f.d[(ptrdiff_t)y * f.span + x] & 0xFFFFFF) != c) return false;
   return true;
 }
+static bool saveBoth(const px_t *d, int w, int h, const char *big, const char *small)      // the two sizes of a preview
+{
+  for (int i = 0; i < 2; i++) {
+    const int tw = std::min(w, i ? 1000 : 380);
+    if (!savePng(i ? big : small, *resample(d, w, h, w, 0, 0, w, h, tw, std::max(1, (int)((double)h * tw / w + .5))))) return false;
+  }
+  return true;
+}
 const char *PPCapture(void *hwnd, const char *big, const char *small)
 {
   static char out[64]; HWND h = (HWND)hwnd; RECT r;
@@ -1307,8 +1319,18 @@ const char *PPCapture(void *hwnd, const char *big, const char *small)
   if (w < 20 || hh < 20) return "nowindow";
   LICE_SysBitmap b(w, hh); bool ok = false;
 #ifdef _WIN32
+  // Some old and bridged plugins leave their part of the window empty when it is asked for a picture. It looks the same
+  // as a plugin that is still loading, so after a few empty pictures of one window it is copied from the screen.
+  static HWND s_empty; static int s_times; const int top = (int)(34 * S);
+  auto empty = [&] { return hh > top * 2 && plain(frame(&b), top); };
   ok = PrintWindow(h, b.getDC(), PW_CLIENTONLY | 2 /* PW_RENDERFULLCONTENT */) && !plain(frame(&b));
-  if (!ok) { SetWindowPos(h, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); POINT p = { 0, 0 }; ClientToScreen(h, &p); HDC d = GetDC(NULL); ok = BitBlt(b.getDC(), 0, 0, w, hh, d, p.x, p.y, SRCCOPY) && !plain(frame(&b)); ReleaseDC(NULL, d); }
+  if (ok && empty()) { s_times = s_empty == h ? s_times + 1 : 1; s_empty = h; } else s_empty = 0;
+  if (!ok || s_empty && s_times > 3) {
+    SetWindowPos(h, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); POINT p = { 0, 0 }; ClientToScreen(h, &p);
+    bool clear = true;                                            // nothing of another window in front of it
+    for (int i = 0; i < 9; i++) { const POINT q = { p.x + (int)(w * (.03 + .47 * (i % 3))), p.y + (int)(hh * (.03 + .47 * (i / 3))) }; HWND o = WindowFromPoint(q); if (!o || GetAncestor(o, GA_ROOT) != GetAncestor(h, GA_ROOT)) clear = false; }
+    if (clear) { HDC d = GetDC(NULL); ok = BitBlt(b.getDC(), 0, 0, w, hh, d, p.x, p.y, SRCCOPY) && !plain(frame(&b)); ReleaseDC(NULL, d); }
+  }
 #else
   // Plugins draw into X11 windows of their own inside the REAPER window, so the picture is asked from the X server.
   // The libraries are the ones REAPER has already loaded.
@@ -1333,10 +1355,73 @@ const char *PPCapture(void *hwnd, const char *big, const char *small)
   if (!ok) return "fail";
   const int strip = (int)(34 * S); if (hh > strip * 2 && plain(frame(&b), strip)) return "blank";       // only REAPER's own strip so far: the plugin is still loading
   const Frame f = frame(&b); std::vector<px_t> t((size_t)w * hh); for (int y = 0; y < hh; y++) memcpy(&t[(size_t)y * w], f.d + (ptrdiff_t)y * f.span, w * 4);
-  const int bw = std::min(w, 1000); PicP B = resample(t.data(), w, hh, w, 0, 0, w, hh, bw, std::max(1, (int)((double)hh * bw / w + .5)));
-  const int sw = std::min(w, 380); PicP s = resample(t.data(), w, hh, w, 0, 0, w, hh, sw, std::max(1, (int)((double)hh * sw / w + .5)));
-  if (!savePng(small, *s) || !savePng(big, *B)) return "fail";
+  if (!saveBoth(t.data(), w, hh, big, small)) return "fail";
   snprintf(out, sizeof(out), "ok %d %d", (int)(w / S + .5), (int)(hh / S + .5)); return out;
+}
+
+const char *PPCaptureBridged(const char *name, int any, const char *big, const char *small)
+{
+#ifdef _WIN32
+  struct Find { str name; std::vector<HWND> named, all; } q;
+  auto low = [](str t) { for (char &c : t) if (c >= 'A' && c <= 'Z') c += 32; return t; };
+  q.name = low(name ? name : "");
+  EnumWindows([](HWND h, LPARAM p) -> BOOL {
+    Find &q = *(Find *)p; DWORD pid = 0; GetWindowThreadProcessId(h, &pid);
+    if (!IsWindowVisible(h) || IsIconic(h) || pid == GetCurrentProcessId()) return TRUE;
+    RECT r; GetClientRect(h, &r); if (r.right < 60 || r.bottom < 40) return TRUE;
+    HANDLE pr = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid); if (!pr) return TRUE;
+    char exe[2048] = ""; DWORD n = sizeof(exe) - 1; const bool ok = QueryFullProcessImageNameA(pr, 0, exe, &n); CloseHandle(pr); if (!ok) return TRUE;
+    const char *file = strrchr(exe, '\\'); if (_strnicmp(file ? file + 1 : exe, "reaper_host", 11)) return TRUE;      // reaper_host32.exe, reaper_host64.exe
+    char t[512] = ""; GetWindowTextA(h, t, sizeof(t)); str title = t; for (char &c : title) if (c >= 'A' && c <= 'Z') c += 32;
+    q.all.push_back(h); if (!q.name.empty() && title.find(q.name) != str::npos) q.named.push_back(h);
+    return TRUE;
+  }, (LPARAM)&q);
+  HWND h = !q.named.empty() ? q.named[0] : any && q.all.size() == 1 ? q.all[0] : 0;
+  return h ? PPCapture((void *)h, big, small) : "none";
+#else
+  return "none";
+#endif
+}
+
+const char *PPSetPicture(const char *file, const char *big, const char *small)
+{
+  static char out[64]; int w = 0, h = 0; std::vector<px_t> t;
+  auto over = [](int r, int g, int b, int a) { const int k = 41 * (255 - a); return px_t(0xFF000000u | ((r * a + k) / 255) << 16 | ((g * a + k) / 255) << 8 | (b * a + k) / 255); };      // on dark grey
+#ifdef _WIN32
+  using namespace Gdiplus; wchar_t name[4096]; if (!MultiByteToWideChar(CP_UTF8, 0, file, -1, name, 4096)) return "fail";
+  GdiplusStartupInput in; ULONG_PTR token = 0; if (GdiplusStartup(&token, &in, NULL) != Ok) return "fail";
+  {
+    Bitmap img(name);
+    if (img.GetLastStatus() == Ok) {
+      w = img.GetWidth(); h = img.GetHeight(); Rect r(0, 0, w, h); BitmapData d;
+      if (w >= 8 && h >= 8 && w <= 16384 && h <= 16384 && img.LockBits(&r, ImageLockModeRead, PixelFormat32bppARGB, &d) == Ok) {
+        t.resize((size_t)w * h);
+        for (int y = 0; y < h; y++) { const px_t *p = (const px_t *)((const char *)d.Scan0 + (ptrdiff_t)y * d.Stride); for (int x = 0; x < w; x++) t[(size_t)y * w + x] = over(p[x] >> 16 & 255, p[x] >> 8 & 255, p[x] & 255, p[x] >> 24); }
+        img.UnlockBits(&d);
+      }
+    }
+  }
+  GdiplusShutdown(token);
+#else
+  // gdk-pixbuf comes with GTK, which REAPER has already loaded
+  #define GDK(ret, fn, args) ret (*fn) args = (ret (*) args)dlsym(RTLD_DEFAULT, #fn); if (!fn) fn = (ret (*) args)(lib ? dlsym(lib, #fn) : 0)
+  static void *lib = dlopen("libgdk_pixbuf-2.0.so.0", RTLD_LAZY);
+  GDK(void *, gdk_pixbuf_new_from_file, (const char *, void **)); GDK(int, gdk_pixbuf_get_width, (void *)); GDK(int, gdk_pixbuf_get_height, (void *)); GDK(int, gdk_pixbuf_get_rowstride, (void *));
+  GDK(int, gdk_pixbuf_get_n_channels, (void *)); GDK(unsigned char *, gdk_pixbuf_get_pixels, (void *)); GDK(void, g_object_unref, (void *));
+  #undef GDK
+  if (gdk_pixbuf_new_from_file && gdk_pixbuf_get_width && gdk_pixbuf_get_height && gdk_pixbuf_get_rowstride && gdk_pixbuf_get_n_channels && gdk_pixbuf_get_pixels && g_object_unref) {
+    if (void *b = gdk_pixbuf_new_from_file(file, 0)) {
+      w = gdk_pixbuf_get_width(b); h = gdk_pixbuf_get_height(b); const int span = gdk_pixbuf_get_rowstride(b), n = gdk_pixbuf_get_n_channels(b); const unsigned char *d = gdk_pixbuf_get_pixels(b);
+      if (d && w >= 8 && h >= 8 && w <= 16384 && h <= 16384 && n >= 3) {
+        t.resize((size_t)w * h);
+        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) { const unsigned char *p = d + (size_t)y * span + x * n; t[(size_t)y * w + x] = over(p[0], p[1], p[2], n > 3 ? p[3] : 255); }
+      }
+      g_object_unref(b);
+    }
+  }
+#endif
+  if (t.empty() || !saveBoth(t.data(), w, h, big, small)) return "fail";
+  snprintf(out, sizeof(out), "ok %d %d", w, h); return out;
 }
 
 // ------------------------------------------------------------------ FX chain windows

@@ -24,9 +24,6 @@ def newest():
     if not m: sys.exit('CHANGELOG.md has no "## version" entry')
     return m[1], m[2].strip()
 
-def multihash(path):                                       # sha2-256, 32 bytes
-    return '1220' + hashlib.sha256(open(path, 'rb').read()).hexdigest()
-
 def add(version, notes, commit, dist, index):
     root = ET.parse(index).getroot() if os.path.exists(index) else ET.Element('index', version='1', name=INDEX)
     root.set('name', INDEX); root.set('commit', commit)
@@ -40,13 +37,17 @@ def add(version, notes, commit, dist, index):
     for rel, href, text in LINKS: ET.SubElement(meta, 'link', rel=rel, href=href).text = text
     for v in pkg.findall('version'):
         if v.get('name') == version: pkg.remove(v)
+    # No checksums: ReaPack 1.2.6 for Linux cannot calculate them with OpenSSL 3 (it asks libcrypto.so.3 for EVP_MD_size,
+    # which was renamed there) and refuses every file that has one with "Checksum mismatch", "Actual:" being empty.
+    for s in pkg.iter('source'): s.attrib.pop('hash', None)
     v = ET.SubElement(pkg, 'version', name=version, author=AUTHOR, time=time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()))
     if notes: ET.SubElement(v, 'changelog').text = notes
     for platform, name in BINARIES:
-        ET.SubElement(v, 'source', platform=platform, file=name, hash=multihash(os.path.join(dist, name))).text = f'{REPO}/releases/download/v{version}/{name}'
+        if not os.path.exists(os.path.join(dist, name)): sys.exit('missing: ' + name)
+        ET.SubElement(v, 'source', platform=platform, file=name).text = f'{REPO}/releases/download/v{version}/{name}'
     d = ROOT + '/Extensions/PluginPicker'
     for name in sorted(os.listdir(d)):
-        ET.SubElement(v, 'source', type='script', file='PluginPicker/' + name, hash=multihash(d + '/' + name)).text = f'{REPO}/raw/{commit}/Extensions/PluginPicker/{name}'
+        ET.SubElement(v, 'source', type='script', file='PluginPicker/' + name).text = f'{REPO}/raw/{commit}/Extensions/PluginPicker/{name}'
     ET.indent(root)
     ET.ElementTree(root).write(index, encoding='utf-8', xml_declaration=True)
 

@@ -82,8 +82,12 @@ class Sim:
     def r_TrackFX_GetInstrument(s,t): return next((i for i,f in enumerate(t['fx']) if f.startswith('VST3i')),-1)
     def r_TrackFX_AddByName(s,t,n,rec,inst):
         assert isinstance(inst,int)
-        if n in s.fails or not any(n==f[0] for f in s.fx): return -1
+        s.tried.append(n)
+        if n in s.fuzzy: n=s.fuzzy[n]
+        elif n in s.fails or not any(n==f[0] for f in s.fx): return -1
         i=-1000-inst if inst<=-1000 else len(t['fx']); t['fx'].insert(i,n); s.log.append(('add',n,t['name'],i,rec)); return i
+    tried=[]; fuzzy={}                                                                         # other names REAPER takes, and what it adds for them
+    def r_TrackFX_GetNamedConfigParm(s,t,i,k): assert k=='fx_ident'; n=t['fx'][i&0xffffff]; return True,next(f[1] for f in s.fx if f[0]==n)+('<1234' if n.startswith('VST:') else '')
     def r_TrackFX_Show(s,t,i,f): s.log.append(('show',t['fx'][i&0xffffff],f)); s.floating[id(t),i]=f==3
     def r_TrackFX_GetFloatingWindow(s,t,i): return 'hwnd' if s.floating.get((id(t),i)) and not s.failwin else None
     def r_TrackFX_Delete(s,t,i): t['fx'].pop(i); return True
@@ -121,6 +125,15 @@ class Sim:
     def r_GetOS(s): return s.system
     def r_ShowConsoleMsg(s,t): s.log.append(('console',t))
     def r_PluginPicker_Capture(s,h,b,q): s.captured=h; s.shoot(b,q); return 'ok 600 400'
+    picked=None; bridged=None                                                                  # the file the user picks; (from which look on, title or None) of a bridged window
+    def r_GetUserFileNameForRead(s,*a): return (True,s.picked) if s.picked else (False,'')
+    def r_PluginPicker_SetPicture(s,f,b,q):
+        if not os.path.exists(f): return 'fail'
+        shutil.copy(f,b); shutil.copy(f,q); return 'ok 800 400'
+    def r_PluginPicker_CaptureBridged(s,n,a,b,q):
+        s.looks=getattr(s,'looks',0)+1
+        if not s.bridged or s.looks<s.bridged[0] or not (s.bridged[1]==n or a and not s.bridged[1]): return 'none'
+        s.shoot(b,q); return 'ok 500 300'
     def r_GetPlayState(s): return 0
     # ---- the overlay of the extension: remembers what it was given, hands out queued events
     def r_PluginPicker_ViewOpen(s,f): s.view=read_view(f); s.open=True; return True

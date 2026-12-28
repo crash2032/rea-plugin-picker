@@ -951,7 +951,7 @@ static int score(PPItem *p, NSString *q)
   [cm addItem:NSMenuItem.separatorItem];
   put(cm, @"Custom…", @"custom"); put(cm, @"Detect Automatically", @"auto");
   [m addItem:NSMenuItem.separatorItem];
-  put(m, @"Update Preview…", @"retake");
+  put(m, @"Update Preview…", @"retake"); put(m, @"Choose Picture…", @"picture");
   if (p.has) put(m, @"Delete Preview", @"delprev");
   put(m, p.hidden ? @"Unhide" : @"Hide", @"hide");
   _popup = m;
@@ -962,7 +962,7 @@ static int score(PPItem *p, NSString *q)
 {
   NSString *ev = i.representedObject; NSArray *f = [ev componentsSeparatedByString:@"\t"];
   if ([f[0] isEqual:@"add"]) emit(@"add\t%@\t0", _menuItem.uid);
-  else if ([f[0] isEqual:@"retake"] || [f[0] isEqual:@"custom"]) emit(@"%@\t%@\t%@\t%.0f\t%@", f[0], _menuItem.uid, _filter, _scroll.contentView.bounds.origin.x, _query);
+  else if ([f[0] isEqual:@"retake"] || [f[0] isEqual:@"custom"] || [f[0] isEqual:@"picture"]) emit(@"%@\t%@\t%@\t%.0f\t%@", f[0], _menuItem.uid, _filter, _scroll.contentView.bounds.origin.x, _query);
   else if (f.count > 1) emit(@"%@\t%@\t%@", f[0], _menuItem.uid, f[1]);
   else emit(@"%@\t%@", f[0], _menuItem.uid);
 }
@@ -1412,5 +1412,41 @@ const char *PPViewDebug(const char *cmd)
 
 // Previews are taken by capture.sh on macOS.
 const char *PPCapture(void *, const char *, const char *) { return "fail"; }
+const char *PPCaptureBridged(const char *, int, const char *, const char *) { return "none"; }
+const char *PPSetPicture(const char *file, const char *big, const char *small)
+{
+  static char out[64];
+  @autoreleasepool {
+    CGImageSourceRef src = CGImageSourceCreateWithURL((__bridge CFURLRef)[NSURL fileURLWithPath:@(file)], NULL);
+    if (!src) return "fail";
+    NSDictionary *info = CFBridgingRelease(CGImageSourceCopyPropertiesAtIndex(src, 0, NULL));
+    CFRelease(src);
+    const double w = [info[(id)kCGImagePropertyPixelWidth] doubleValue], h = [info[(id)kCGImagePropertyPixelHeight] doubleValue];
+    if (w < 8 || h < 8) return "fail";
+    int iw = 0, ih = 0;
+    const char *path[] = { small, big };
+    for (int i = 0; i < 2; i++) {
+      const double k = MIN(1, (i ? 1000 : 380) / w);
+      CGImageRef img = decode(@(file), (int)ceil(MAX(w, h) * k), 0);
+      if (!img) return "fail";
+      iw = (int)CGImageGetWidth(img); ih = (int)CGImageGetHeight(img);
+      // on dark grey, for pictures with transparent parts
+      CGColorSpaceRef cs = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+      CGContextRef c = CGBitmapContextCreate(NULL, iw, ih, 8, 0, cs, kCGImageAlphaNoneSkipFirst | kCGBitmapByteOrder32Little);
+      CGColorSpaceRelease(cs);
+      if (!c) { CGImageRelease(img); return "fail"; }
+      CGContextSetRGBFillColor(c, .16, .16, .16, 1); CGContextFillRect(c, CGRectMake(0, 0, iw, ih));
+      CGContextDrawImage(c, CGRectMake(0, 0, iw, ih), img); CGImageRelease(img);
+      CGImageRef flat = CGBitmapContextCreateImage(c); CGContextRelease(c);
+      CGImageDestinationRef d = CGImageDestinationCreateWithURL((__bridge CFURLRef)[NSURL fileURLWithPath:@(path[i])], CFSTR("public.png"), 1, NULL);
+      bool ok = false;
+      if (d) { CGImageDestinationAddImage(d, flat, NULL); ok = CGImageDestinationFinalize(d); CFRelease(d); }
+      CGImageRelease(flat);
+      if (!ok) return "fail";
+    }
+    snprintf(out, sizeof(out), "ok %d %d", iw, ih);
+  }
+  return out;
+}
 double PPViewScale() { return 1; }
 void PPViewQuit() {}

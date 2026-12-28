@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.5.1
+
+- Linux: installing with ReaPack no longer ends with "Checksum mismatch"
+- Windows: previews of 32-bit and bridged plugins, also when their window is not embedded in REAPER
+- VST2 plugins that REAPER does not find by the name in its list are found by other names
+- Choose Picture: right-click a plugin to use a picture of your own as its preview
+
 ## 1.5.0
 
 - Settings → Categories → Include User Folders: the folders you made in REAPER's FX browser are categories in the picker and on Stream Deck, smart folders too. REAPER's own categories can be left out

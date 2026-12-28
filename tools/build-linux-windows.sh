@@ -27,7 +27,7 @@ Y="-s -pthread -ldl -Wl,--version-script=$D/exports.map"
 M="$W/swell/swell-modstub-generic.cpp"
 echo '{ global: ReaperPluginEntry; SWELL_dllMain; local: *; };' > $D/exports.map
 for t in "$@"; do case $t in
-  win) build win x86_64-w64-mingw32-gcc-posix x86_64-w64-mingw32-g++-posix reaper_pluginpicker-x64.dll "-O3 -D_WIN32_WINNT=0x0601 -DWINVER=0x0601" "-static -s -lgdi32 -luser32 -lcomctl32" "" ;;
+  win) build win x86_64-w64-mingw32-gcc-posix x86_64-w64-mingw32-g++-posix reaper_pluginpicker-x64.dll "-O3 -D_WIN32_WINNT=0x0601 -DWINVER=0x0601" "-static -s -lgdiplus -lgdi32 -luser32 -lcomctl32 -lole32" "" ;;
   linux) build linux "$Z cc -target x86_64-linux-gnu.2.28" "$Z c++ -target x86_64-linux-gnu.2.28" reaper_pluginpicker-x86_64.so "$X" "$Y" "$M" ;;
   linux-arm) build linux-arm "$Z cc -target aarch64-linux-gnu.2.28" "$Z c++ -target aarch64-linux-gnu.2.28" reaper_pluginpicker-aarch64.so "$X" "$Y" "$M" ;;
 esac; done

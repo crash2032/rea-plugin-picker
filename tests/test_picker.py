@@ -105,7 +105,7 @@ rows=[l.split('\t') for l in open(D+'plugins.tsv').read().split('\n') if l and n
 open(D+'plugins.tsv','w').write('\n'.join('\t'.join(l) for l in rows)+'\n')
 s=Sim(vw=2880,vh=1800); s.system='Other'; s.box=''; wire(s); settings('previews'); s.G.mouse_x=1000; s.G.mouse_wheel=-9000; s.answer=7; s.hit('Clear…'); assert 'Delete all previews? 4' in s.box or '%d files'%len([f for f in os.listdir(T) if f.endswith('.png')]) in s.box,s.box
 assert os.path.exists(T+'hardstop__raytown_productions.png'); s.answer=6; s.hit('Clear…'); assert os.listdir(T)==['notes.txt'],os.listdir(T)
-db={l.split('\t')[0]:l.split('\t') for l in open(D+'plugins.tsv').read().split('\n')}; assert db['hardstop__raytown_productions'][1:]==['Clipper','','1','','7','99','','','','4'],db['hardstop__raytown_productions']; assert db['bad__x'][7]=='crashed'
+db={l.split('\t')[0]:l.split('\t') for l in open(D+'plugins.tsv').read().split('\n')}; assert db['hardstop__raytown_productions'][1:]==['Clipper','','1','','7','99','','','','4',''],db['hardstop__raytown_productions']; assert db['bad__x'][7]=='crashed'
 v=[l.split('\t') for l in open(D+'view.tsv') if l.startswith('P\thardstop__')][0]; assert v[6]=='0' and v[10]=='1'; s.box=''; s.hit('Clear…'); assert 'no previews' in s.box
 # a plugin that is slow to draw is looked at again, a window that stays empty is not kept as a picture
 for blank,want in ((3,'ok'),(10**6,'failed')):
@@ -118,7 +118,7 @@ for blank,want in ((3,'ok'),(10**6,'failed')):
 # a small screen: the window stays inside it
 s=Sim(vw=1366,vh=768); s.system='Win64'; wire(s); s.run('PluginPicker_Settings.lua'); s.step(3); assert s.G.w<=1346 and s.G.h<=708
 # REAPER refuses other types when a script calls a function of an extension
-src=open(os.path.dirname(HERE)+'/src/reaper_pluginpicker.cpp').read(); api=re.findall(r'API\("\w+",[^"]+"([^"]+)"\)',src); assert len(api)==12
+src=open(os.path.dirname(HERE)+'/src/reaper_pluginpicker.cpp').read(); api=re.findall(r'API\("\w+",[^"]+"([^"]+)"\)',src); assert len(api)==14
 for d in api:
     ret,types=d.split('\\0')[:2]; assert {ret,*types.split(',')}<={'','void','bool','int','double','const char*','void*'},d
 
@@ -196,4 +196,33 @@ q.ext.update(folders='0',native='1'); q.ext['page']='categories'; q.run('PluginP
 q.pick('Only selected'); q.hit('All categories'); q.step(2); q.hit('My EQs   2'); q.keys=[27]; q.step(2); v=read_view(D+'view.tsv'); assert 'My EQs' not in v['cats']['fx'] and 'Smart' in v['cats']['fx'] and v['fx']['Echo']['cats']=='My EQs'
 q.run(P); q.step(16); q.events.append('cat\t'+q.view['fx']['Echo']['uid']+'\tMine'); q.step(3); assert q.view['fx']['Echo']['cats']=='Mine|My EQs' and 'Mine' in q.view['cats']['allfx']
 os.remove('/tmp/rp/reaper-fxfolders.ini')
+# 32-bit and bridged plugins: names, a window outside of REAPER, a window that never comes
+def scan(fx,system='Win64',steps=700,**k):
+    install(); q=Sim(vw=2880,vh=1800); q.system=system; wire(q); q.fx=fx; q.tried=[]; q.ext.update(vst2='1'); q.projects=['P0']; q.cur=0
+    for a,b in k.items(): setattr(q,a,b)
+    q.run('PluginPicker_Scan.lua'); q.step(3); q.hit('Start'); q.step(steps); return q
+def row(n): return next((l.rstrip('\n').split('\t') for l in open(D+'plugins.tsv') if l.startswith(n+'\t')),None)
+OLD=('VST: Old (Maker) (x86)','old.dll')
+q=scan([OLD]); m=row('old__maker'); assert m and m[7]=='' and m[8:10]==['600','400'] and os.path.exists(T+'old__maker.png'),m
+q=scan([OLD],failwin=True,bridged=(3,None)); m=row('old__maker'); assert m[7]=='' and m[8:10]==['500000','300000'] and not hasattr(q,'captured') and q.sees('Done'),m
+q=scan([OLD],bridged=(1,'Old')); m=row('old__maker'); assert m[8]=='500000' and not hasattr(q,'captured')      # the window in REAPER holds only a button then
+q=scan([OLD],failwin=True); assert row('old__maker')[7]=='failed' and q.sees('Old: no window'),row('old__maker')
+q=scan([OLD],failwin=True,bridged=(1,None),system='Other'); assert row('old__maker')[7]=='failed' and not hasattr(q,'looks')
+NEW=('VST: Old (Maker)','old.dll'); q=scan([NEW,OLD]); assert q.tried==['VST: Old (Maker)'],q.tried
+# not found by its name: other names, and only when it is the same file
+q=scan([OLD,('VST: Old School (Maker)','other.dll')][:1],fails={OLD[0]},fuzzy={'VST2:Old (Maker)':OLD[0]}); assert q.tried[:3]==[OLD[0],'old.dll','VST2:Old (Maker)'] and row('old__maker')[8]=='600',q.tried
+q=scan([OLD,('VST3: Older (Maker)','older.vst3')],fails={OLD[0]},fuzzy={'VST2:Old':'VST3: Older (Maker)'},steps=900); assert row('old__maker')[7]=='failed' and row('older__maker')[8]=='600' and any(l[1]=='VST3: Older (Maker)' for l in adds(q))
+# a picture chosen by hand: from the menu, for a plugin that does not open, and safe from Recapture all
+fakeimg('x','/tmp/own_s.png','/tmp/own.png')
+q=Sim(vw=2880,vh=1800); q.system='Win64'; wire(q); q.fx=[OLD]; q.ext.update(vst2='1',retake='old__maker'); q.fails={OLD[0]}; q.projects=['P0']; q.cur=0; q.run('PluginPicker_Scan.lua'); q.step(30); assert q.sees('Could not open Old') and not q.sees('Capture')
+q.hit('Choose Picture…'); assert row('old__maker')[7]=='failed'; q.picked='/tmp/none.png'; q.hit('Choose Picture…'); assert 'could not be read' in q.box; q.picked='/tmp/own.png'; q.hit('Choose Picture…'); m=row('old__maker'); assert m[7:12]==['','800000','400000',m[10],'1'],m
+q.shot('/tmp/choose.png'); q.hit('Close'); assert q.cmds[-1].endswith('PluginPicker.lua')
+q=Sim(vw=2880,vh=1800); wire(q); q.fx=[OLD,('VST3: Two (M)','two.vst3')]; q.ext.update(vst2='1',scan_all='1'); q.projects=['P0']; q.cur=0; q.run('PluginPicker_Scan.lua'); q.step(3); assert q.sees('Plugins without a preview: 1'); q.hit('Start'); q.step(500); assert row('two__m')[8]=='600' and row('old__maker')[8]=='800000'
+q.picked=None; q.run(P); q.step(16); q.picked='/tmp/own.png'; n=int(q.view['fx']['Two']['ver'] if 'ver' in q.view['fx']['Two'] else 0); q.events.append('picture\t'+q.view['fx']['Two']['uid']+'\tall\t30\ttw'); q.step(3); assert q.open and row('two__m')[8]=='800000' and q.view['opt']['query']=='tw' and q.view['opt']['offset']=='30'
+q.events.append('delprev\t'+q.view['fx']['Two']['uid']); q.step(3); assert not os.path.exists(T+'two__m.png') and row('two__m')[11]==''
+# ReaPack on Linux cannot check checksums
+import subprocess
+os.makedirs('/tmp/ix',exist_ok=True); [open('/tmp/ix/'+n,'w').write('x') for n in ('reaper_pluginpicker.dylib','reaper_pluginpicker-x64.dll','reaper_pluginpicker-x86_64.so','reaper_pluginpicker-aarch64.so')]
+sys.path.insert(0,os.path.dirname(HERE)+'/tools'); import index; open('/tmp/ix/index.xml','w').write('<index version="1" name="x"><category name="Extensions"><reapack name="PluginPicker.ext" type="extension"><version name="0.9"><source file="a" hash="12200">u</source></version></reapack></category></index>')
+index.add('9.9','notes','abc','/tmp/ix','/tmp/ix/index.xml'); x=open('/tmp/ix/index.xml').read(); assert 'hash=' not in x and '/abc/Extensions/PluginPicker/core.lua' in x and 'name="0.9"' in x
 print('ALL OK')

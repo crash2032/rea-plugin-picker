@@ -106,7 +106,7 @@ end
 
 ---------------------------------------------------------------- per-plugin memory
 C.db = {}
-local DBF = { "ucat","unused","fav","hidden","uses","last","status","w","h","ver" }
+local DBF = { "ucat","unused","fav","hidden","uses","last","status","w","h","ver","pic" }      -- pic: 1 for a picture chosen by the user
 function C.load_db()
   C.db = {}
   for line in (C.read(C.data .. "/plugins.tsv") or ""):gmatch("[^\n]+") do
@@ -142,17 +142,18 @@ function C.parse(name, ident)
   local fmt = FMT[pre]
   if not fmt and pre:sub(-1) == "i" then fmt = FMT[pre:sub(1, -2)]; inst = true end
   if not fmt then return nil end
-  local vendor = ""
+  local vendor, x86 = "", false
   while true do
     local a, par = rest:match("^(.-)%s*(%b())%s*$")
     if not a or a == "" then break end
     par = par:sub(2, -2)
     rest = a
-    if not (par:match("^%d+%s*ch$") or par:match("^%d+%s*out$") or par:match("^%d+%->%d+ch$") or par == "mono" or par == "x86_64" or par == "arm64") then
+    if par:lower():match("^x86") and par ~= "x86_64" or par:lower():match("bridged") then x86 = true      -- 32 bit, or in a process of its own
+    elseif not (par:match("^%d+%s*ch$") or par:match("^%d+%s*out$") or par:match("^%d+%->%d+ch$") or par == "mono" or par == "x86_64" or par == "arm64") then
       vendor = par; break
     end
   end
-  return { name = name, ident = ident, fmt = fmt, inst = inst, disp = rest, vendor = vendor }
+  return { name = name, ident = ident, fmt = fmt, inst = inst, disp = rest, title = rest, vendor = vendor, x86 = x86 }
 end
 
 -- REAPER keeps listing plugins from its cache after their files are deleted, so the file itself is checked.
@@ -365,7 +366,7 @@ function C.load_list()
     else
       local mp, mo, fr, fo = p.width == 1, o.width == 1, FMT_RANK[p.fmt], FMT_RANK[o.fmt]
       local better
-      if mp ~= mo then better = mo elseif fr ~= fo then better = fr < fo else better = p.width > o.width end
+      if mp ~= mo then better = mo elseif fr ~= fo then better = fr < fo elseif p.x86 ~= o.x86 then better = o.x86 else better = p.width > o.width end
       if better then p.pos = o.pos; list[p.pos] = p; byuid[p.uid] = p; p.tag = p.tag or o.tag else o.tag = o.tag or p.tag end
     end
   end
@@ -593,10 +594,33 @@ function C.track_label(tr)
   return n .. " · " .. name
 end
 
+-- REAPER finds a plugin by its name in the list. Where it does not (renamed, 32-bit and bridged ones), other names are tried.
+-- Those are less exact, so what they add is compared with the file that was asked for.
+local PREFIX = { vst3 = "VST3:", clap = "CLAP:", vst2 = "VST2:" }
+local function same_file(want, got)
+  want, got = slashes(want):gsub("^.*/", ""), slashes(got):gsub("^.*/", "")
+  local id = want:match("<(%d+)")                  -- one of several plugins in one file
+  return want:gsub("[<{].*$", "") == got:gsub("[<{].*$", "") and (not id or got:find("<" .. id, 1, true) ~= nil)
+end
+local function add_any(p, add, ident, remove)
+  local idx = add(p.name)
+  if idx < 0 and p.ident ~= "" then idx = add(p.ident) end
+  if idx >= 0 or not PREFIX[p.fmt] then return idx end
+  for _, n in ipairs({ PREFIX[p.fmt] .. p.title .. (p.vendor ~= "" and " (" .. p.vendor .. ")" or ""), PREFIX[p.fmt] .. p.title, (p.ident:gsub("^.*[/\\]", "")) }) do
+    if n ~= "" then
+      idx = add(n)
+      if idx >= 0 then
+        local ok, id = ident(idx)
+        if ok and same_file(p.ident, id) then return idx end
+        remove(idx)
+      end
+    end
+  end
+  return -1
+end
 local function add_fx(tr, p, pos)
-  local idx = r.TrackFX_AddByName(tr, p.name, false, pos)
-  if idx < 0 and p.ident ~= "" then idx = r.TrackFX_AddByName(tr, p.ident, false, pos) end
-  return idx
+  return add_any(p, function(n) return r.TrackFX_AddByName(tr, n, false, pos) end,
+    function(i) return r.TrackFX_GetNamedConfigParm(tr, i, "fx_ident") end, function(i) r.TrackFX_Delete(tr, i) end)
 end
 C.add_fx = add_fx
 
@@ -635,13 +659,14 @@ end
 function C.insert_chain(p, d)
   if not r.ValidatePtr2(0, d.take or d.tr, d.take and "MediaItem_Take*" or "MediaTrack*") then return nil, "That FX window no longer exists" end
   local pos = (p.inst and d.tr and not d.rec and r.TrackFX_GetInstrument(d.tr) < 0) and -1000 or -1
-  local function add(name)
-    if d.take then return r.TakeFX_AddByName(d.take, name, pos) end
-    return r.TrackFX_AddByName(d.tr, name, d.rec == true, pos)
-  end
+  local on, at = d.take or d.tr, d.rec and 0x1000000 or 0
+  local idx
   r.Undo_BeginBlock2(0)
-  local idx = add(p.name)
-  if idx < 0 and p.ident ~= "" then idx = add(p.ident) end
+  if d.take then
+    idx = add_any(p, function(n) return r.TakeFX_AddByName(on, n, pos) end, function(i) return r.TakeFX_GetNamedConfigParm(on, i, "fx_ident") end, function(i) r.TakeFX_Delete(on, i) end)
+  else
+    idx = add_any(p, function(n) return r.TrackFX_AddByName(on, n, d.rec == true, pos) end, function(i) return r.TrackFX_GetNamedConfigParm(on, at + i, "fx_ident") end, function(i) r.TrackFX_Delete(on, at + i) end)
+  end
   r.Undo_EndBlock2(0, "Plugin Picker: " .. p.disp, -1)
   if idx < 0 then return nil, "REAPER could not load " .. p.disp end
   C.used(p)
@@ -691,6 +716,37 @@ local DONE = C.data .. "/done.txt"
 
 function C.shq(s) return "'" .. s:gsub("'", "'\\''") .. "'" end
 
+-- A new picture is in place. scale: 1000 for pictures without REAPER's strip on top, so that cropping it takes nothing away.
+local function pictured(p, w, h, scale)
+  local m = C.mem(p)
+  m.w, m.h, m.status, m.pic = math.floor(tonumber(w) * scale), math.floor(tonumber(h) * scale), nil, nil
+  p.has = true
+  m.ver = (m.ver or 0) + 1
+end
+-- A bridged plugin has a window of its own, outside of REAPER, unless "Embed bridged UI" is on for it.
+-- any: also when the title of the window does not tell which plugin it is. Returns true when there is a picture.
+function C.capture_bridged(p, any)
+  if C.os ~= "win" or not r.PluginPicker_CaptureBridged then return false end
+  local w, h = r.PluginPicker_CaptureBridged(p.title, any and 1 or 0, p.big, p.small):match("^ok (%d+) (%d+)")
+  if not w then return false end
+  pictured(p, w, h, 1000)
+  C.save_db()
+  return true
+end
+-- The user picks a picture file. Returns true, false when it could not be read, nil when nothing was chosen.
+function C.choose_picture(p)
+  local ok, file = r.GetUserFileNameForRead("", "Picture for " .. p.disp .. " (PNG or JPG)", "")
+  if not ok or file == "" then return end
+  local w, h = (r.PluginPicker_SetPicture and r.PluginPicker_SetPicture(file, p.big, p.small) or "fail"):match("^ok (%d+) (%d+)")
+  if not w then r.ShowMessageBox("This file could not be read as a picture. PNG and JPG work.", "Plugin Picker", 0) return false end
+  local crashed = C.mem(p).status == "crashed"
+  pictured(p, w, h, 1000)
+  C.mem(p).pic = 1
+  if crashed then C.mem(p).status = "crashed" end      -- still left out of scans
+  C.save_db()
+  return true
+end
+
 -- Starts a background capture of the plugin window; poll with C.capture_poll().
 function C.capture_start(p, hwnd)
   os.remove(DONE)
@@ -713,10 +769,7 @@ function C.capture_poll()
     os.remove(DONE)
     local st, w, h = s:match("^(%w+)%s*(%d*)%s*(%d*)")
     if st == "ok" then
-      local m = C.mem(cap.p)
-      m.w, m.h, m.status = tonumber(w), tonumber(h), nil
-      cap.p.has = true
-      m.ver = (m.ver or 0) + 1
+      pictured(cap.p, w, h, 1)
       C.save_db()
     end
     return st or "fail"
@@ -743,7 +796,7 @@ end
 function C.clear_previews()
   for _, n in ipairs((C.previews())) do os.remove(C.thumbs .. "/" .. n) end
   for _, m in pairs(C.db) do
-    m.w, m.h, m.ver = nil, nil, (m.ver or 0) + 1
+    m.w, m.h, m.pic, m.ver = nil, nil, nil, (m.ver or 0) + 1
     if m.status == "failed" then m.status = nil end      -- a plugin that took REAPER down stays out until "Retry skipped"
   end
   C.save_db()

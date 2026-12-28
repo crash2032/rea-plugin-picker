@@ -236,6 +236,8 @@ static void *va_label(void **a, int n)   { if (n >= 1) PPViewDragLabel(ARG(0)); 
 static void *va_preload(void **a, int n) { if (n >= 1) PPViewPreload(ARG(0)); return 0; }
 static void *va_capture(void **a, int n) { return (void *)(n >= 3 ? PPCapture(a[0], ARG(1), ARG(2)) : "fail"); }
 static void *va_debug(void **a, int n)   { return (void *)(n >= 1 ? PPViewDebug(ARG(0)) : ""); }
+static void *va_bridged(void **a, int n) { return (void *)(n >= 4 ? PPCaptureBridged(ARG(0), (int)(INT_PTR)a[1], ARG(2), ARG(3)) : "none"); }
+static void *va_picture(void **a, int n) { return (void *)(n >= 3 ? PPSetPicture(ARG(0), ARG(1), ARG(2)) : "fail"); }
 static void *va_exists(void **a, int n)  { return (void *)(INT_PTR)(n >= 1 && path_exists(ARG(0)) ? 1 : 0); }
 static void *va_reload(void **, int)     { return (void *)(INT_PTR)(reload_categories() ? 1 : 0); }
 struct Api { const char *name; void *func; void *vararg; const char *def; };
@@ -251,6 +253,8 @@ static const Api g_api[] = {
   API("ViewDragLabel", PPViewDragLabel, va_label,   "void\0const char*\0text\0Plugin Picker internal: label under a dragged plugin."),
   API("ViewPreload",   PPViewPreload,   va_preload, "void\0const char*\0file\0Plugin Picker internal: reads thumbnails ahead."),
   API("Capture",       PPCapture,       va_capture, "const char*\0void*,const char*,const char*\0hwnd,big,small\0Plugin Picker internal: saves a picture of a plugin window (Windows, Linux)."),
+  API("CaptureBridged", PPCaptureBridged, va_bridged, "const char*\0const char*,int,const char*,const char*\0name,any,big,small\0Plugin Picker internal: saves a picture of the window of a bridged plugin (Windows)."),
+  API("SetPicture",    PPSetPicture,    va_picture, "const char*\0const char*,const char*,const char*\0file,big,small\0Plugin Picker internal: takes a picture file as the preview of a plugin."),
   API("Exists",        path_exists,     va_exists,  "bool\0const char*\0path\0Plugin Picker internal: is there a file or folder? Does not open it."),
   API("ReloadCategories", reload_categories, va_reload, "bool\0\0\0Plugin Picker internal: REAPER reads the categories of its FX browser again."),
   API("ViewDebug",     PPViewDebug,     va_debug,   "const char*\0const char*\0command\0Plugin Picker internal: used by the tests."),

@@ -34,13 +34,14 @@ local manual, note = retake ~= "", "Wait until the plugin has fully loaded, then
 for _, p in ipairs(list) do
   p.mem = C.mem(p)
   if manual then if p.uid == retake then queue[1] = p end
-  elseif p.mem.hidden ~= 1 and p.mem.status ~= "crashed" and (all or rest and rest[p.uid] or (not p.has and p.mem.status ~= "failed")) then queue[#queue+1] = p end
+  elseif p.mem.hidden ~= 1 and p.mem.status ~= "crashed" and not (p.mem.pic and p.has) and (all or rest and rest[p.uid] or (not p.has and p.mem.status ~= "failed")) then queue[#queue+1] = p end
 end
 
 local state, pos = "ready", 0
 local proj, home, track, step, cur, fx, t0, timer
 local ok_n, fail, lastimg = 0, {}, nil
 local started, want_shot, shown
+local look, tries = 0, 0                            -- next look for the window of a bridged plugin; empty pictures in a row
 
 local function finish_project()
   if proj and r.ValidatePtr(proj, "ReaProject*") then
@@ -88,6 +89,7 @@ local function failed(why)
   step = "next"
 end
 
+local function done_one() ok_n = ok_n + 1; cur.mem.status = nil; lastimg = cur; drop_fx(); step = "next" end
 local function work()
   if not r.ValidatePtr(proj, "ReaProject*") then proj = nil; state = "stopped"; return end
   if r.EnumProjects(-1) ~= proj then r.SelectProjectInstance(proj) end
@@ -106,17 +108,29 @@ local function work()
     fx = C.add_fx(track, cur, -1)
     if fx < 0 then failed("failed to load"); return end
     r.TrackFX_Show(track, fx, 3)
-    t0, step = r.time_precise(), "window"
+    t0, step, look, tries = r.time_precise(), "window", 0, 0
   elseif step == "window" then
     if r.TrackFX_GetFloatingWindow(track, fx) then timer, step = now + cfg.delay / 10, "settle"
-    elseif now - t0 > 10 then failed("no window") end
+    elseif now - t0 > 1.5 and now > look and C.capture_bridged(cur, true) then timer, step = now + cfg.delay / 10, "bridged"
+    elseif now - t0 > 10 then failed("no window")
+    elseif now > look then look = now + .5 end
+  elseif step == "bridged" then                    -- its window is there: a second picture after the usual delay
+    if manual then
+      if want_shot then
+        want_shot = false
+        note = C.capture_bridged(cur, true) and "Preview updated. Capture again or press Done." or "The plugin window was not found."
+        lastimg, shown = cur, nil
+      end
+    elseif now >= timer then C.capture_bridged(cur, true); done_one() end
   elseif step == "settle" then
     if manual then
       if want_shot then
         want_shot = false
-        if r.TrackFX_GetFloatingWindow(track, fx) then note = "Capturing..."; C.capture_start(cur, r.TrackFX_GetFloatingWindow(track, fx)); step = "shot"
+        if C.capture_bridged(cur) then lastimg, shown = cur, nil; note = "Preview updated. Capture again or press Done."
+        elseif r.TrackFX_GetFloatingWindow(track, fx) then tries = 0; note = "Capturing..."; C.capture_start(cur, r.TrackFX_GetFloatingWindow(track, fx)); step = "shot"
         else r.TrackFX_Show(track, fx, 3); note = "The plugin window was closed. It is open again: press Capture when ready." end
       end
+    elseif now >= timer and C.capture_bridged(cur) then done_one()
     elseif now >= timer then C.capture_start(cur, r.TrackFX_GetFloatingWindow(track, fx)); step = "shot" end
   elseif step == "shot" then
     local s = C.capture_poll()
@@ -124,9 +138,10 @@ local function work()
       cur.mem.status = nil; C.save_db()
       lastimg, shown, step = cur, nil, "settle"
       note = "Preview updated. Capture again or press Done."
-    elseif s == "ok" then ok_n = ok_n + 1; cur.mem.status = nil; lastimg = cur; drop_fx(); step = "next"
+    elseif s == "ok" then done_one()
     elseif s == "noperm" then drop_fx(); finish_project(); state = "noperm"
     elseif s == "blank" and not manual and now - t0 < 10 then timer, step = now + .5, "settle"       -- slow to load: look again
+    elseif s == "blank" and tries < 6 then tries = tries + 1; C.capture_start(cur, r.TrackFX_GetFloatingWindow(track, fx))
     elseif s then failed("capture failed") end
   end
 end
@@ -149,6 +164,12 @@ local function buttons(left, right, plain)         -- returns which one was pres
   if U.button(left, lx, y, lw) then hit = 1 end
   if right and U.button(right, rx, y, rw, not plain) then hit = 2 end
   return hit
+end
+-- "Choose Picture…" at the left, for a plugin that cannot be captured
+local function choose(p)
+  if not r.PluginPicker_SetPicture or not U.button("Choose Picture…", PAD, U.H - T.btnh - 16, U.button_w("Choose Picture…")) then return false end
+  if C.choose_picture(p) then lastimg, shown = p, nil; return true end
+  return false
 end
 local function picture(p, file, top)
   if shown ~= p then gfx.loadimg(1, p[file]); shown = p end
@@ -177,10 +198,11 @@ local function draw()
   elseif state == "run" and manual then
     local q = queue[1]
     title(q.disp)
-    U.text(U.BODY, step == "settle" and note or step == "shot" and "Capturing..." or "Loading...", PAD, 46, W - 2*PAD, 20, 4, T.dim)
+    U.text(U.BODY, (step == "settle" or step == "bridged") and note or step == "shot" and "Capturing..." or "Loading...", PAD, 46, W - 2*PAD, 20, 4, T.dim)
     if not lastimg and q.has then lastimg = q end
     if lastimg then picture(lastimg, "big", 76) end
-    local b = buttons("Done", step == "settle" and "Capture" or nil)
+    local b = buttons("Done", (step == "settle" or step == "bridged") and "Capture" or nil)
+    if choose(q) then note = "Preview updated." end
     if b == 2 then want_shot = true end
     if b == 1 then
       drop_fx(); finish_project(); state = "stopped"
@@ -189,7 +211,13 @@ local function draw()
     end
   elseif state == "loadfail" then
     title("Could not open " .. queue[1].disp)
-    if buttons("Close") then return false end
+    if lastimg then picture(lastimg, "big", 76)
+    else lines({ "REAPER did not open this plugin or its window. Try it from REAPER's FX browser: if it opens there, take a screenshot and choose it here as the preview." }, 56) end
+    choose(queue[1])
+    if buttons("Close") then
+      if lastimg then C.run("PluginPicker.lua") end
+      return false
+    end
   elseif state == "run" then
     local n = math.min(math.max(pos, 1), #queue)
     title(cur and cur.disp or "Preparing…")
@@ -215,7 +243,7 @@ local function draw()
     title(state == "done" and "Done" or state == "error" and "Could not open a temporary tab" or "Stopped")
     local t = { "Previews captured: " .. ok_n }
     if #fail > 0 then
-      t[#t+1] = "Skipped: " .. #fail .. ". You can retry them from Settings."
+      t[#t+1] = "Skipped: " .. #fail .. ". Retry them from Settings, or right-click one in the picker: Choose Picture."
       for i = 1, math.min(#fail, 8) do t[#t+1] = fail[i].p.disp .. ": " .. fail[i].why end
     end
     lines(t, 56)

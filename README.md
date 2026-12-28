@@ -34,7 +34,7 @@ On macOS allow REAPER in System Settings → Privacy & Security → Screen Recor
 - **Type** to search, **Enter** adds, **Esc** closes, arrows move
 - **Click** adds and closes, **Shift+click** adds and stays
 - **Drag** onto a track. An instrument dropped on empty space gets a new track
-- **Right-click**: favorite, change the category, update the preview, hide
+- **Right-click**: favorite, change the category, update the preview or choose a picture of your own (PNG, JPG), hide
 - Pinch, or Ctrl+wheel on Windows and Linux, changes the thumbnail size
 - The **Picker** button next to Add and Remove in an FX window adds to that chain
 - Or let REAPER's own **Add** button open the picker: Settings → Plugin Picker in FX windows → Replace Add. Option+click (Alt or Ctrl on Windows and Linux) still opens REAPER's browser
@@ -74,6 +74,10 @@ New plugins, pictures and categories reach the keys when you open the picker, Se
 Extensions → Plugin Picker → Settings. Previews, favorites and your category changes are kept in `Data/PluginPicker` inside the REAPER resource folder.
 
 The picker does not touch REAPER's plugin list while REAPER starts. The first opening after a start shows the list of the last session at once and updates it a moment later. On the very first run REAPER reads all plugins, which can take a while with a large collection.
+
+If a plugin cannot be captured, right-click it in the picker → Choose Picture. Pictures you chose stay when you recapture all previews. On Windows the window of a 32-bit or bridged plugin is captured too, whether it is embedded in REAPER or not.
+
+ReaPack says "Checksum mismatch" with nothing after "Actual:" on Linux: update to 1.5.1 (Extensions → ReaPack → Synchronize packages). ReaPack 1.2.6 cannot calculate checksums with OpenSSL 3, the files themselves were fine.
 
 If a plugin takes REAPER down while it is being scanned, the next scan leaves it out and goes on.
 
