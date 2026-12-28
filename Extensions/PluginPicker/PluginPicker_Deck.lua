@@ -13,7 +13,7 @@ local list, p = C.load_list(), nil
 for _, q in ipairs(list) do if q.uid == uid then p = q end end
 if not p then reply("failed"); C.write_view(list, ""); return end
 local tracks = C.targets()
-if #tracks == 0 and cfg.notrack ~= 1 then reply("notrack") return end
+if #tracks == 0 and not C.new_track(p) then reply("notrack") return end
 local tr, fx = C.insert(p, tracks, #tracks == 0)
 if not tr then reply("failed") return end
 reply("ok")
@@ -31,8 +31,8 @@ local function capture()
   elseif r.time_precise() >= t then
     local win
     for i = 0, r.TrackFX_GetCount(tr) - 1 do if r.TrackFX_GetFXGUID(tr, i) == guid then win = r.TrackFX_GetFloatingWindow(tr, i) end end
-    if not win then return end
-    C.capture_start(p, win); started = true
+    if not win and not C.can_bridge then return end
+    C.capture_start(p, win, not win and "take" or nil); started = true
   end
   r.defer(capture)
 end

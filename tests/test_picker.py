@@ -64,7 +64,7 @@ go(); assert s.view['opt']['filter']=='Clipper' and s.view['opt']['offset']=='60
 # settings: found by their names in the window
 def settings(page='plugins'): s.ext['page']=page; s.run('PluginPicker_Settings.lua'); s.step(3); assert 'page' not in s.ext
 settings(); s.hit('CLAP'); assert s.ext['clap']=='1'; s.hit('CLAP'); assert s.ext['clap']=='0'; n=len(s.exec); s.hit('abyss-prod.com'); assert s.exec[n:]==['/usr/bin/open https://abyss-prod.com/'] and s.cursor==32649
-s.hit('Picker'); s.pick('Add a new track'); s.hit('Do nothing'); assert s.ext['notrack']=='1',s.ext; s.pick('Do nothing'); s.hit('Add a new track'); assert s.ext['notrack']=='0'
+s.hit('Picker'); s.pick('Add a new track'); s.hit('Do nothing',1); assert s.ext['notrackinst']=='1' and 'notrack' not in s.ext,s.ext; s.hit('Do nothing'); assert s.ext['notrack']=='1'; s.ext.pop('notrackinst'); s.ext['notrack']='0'; s.keys=[27]; s.step(2); settings('picker'); s.pick('Add a new track'); s.hit('Do nothing'); assert (s.ext['notrack'],s.ext['notrackinst'])==('1','0'); s.hit('Do nothing'); assert s.ext['notrackinst']=='1'; s.pick('Do nothing'); s.hit('Add a new track',1); s.hit('Add a new track'); assert (s.ext.pop('notrack'),s.ext.pop('notrackinst'))==('0','0'); s.shot('/tmp/notrack.png')
 s.pick('Replace Add'); s.hit('Add Picker Button'); assert s.ext['fxbutton']=='2'; s.step(2); assert any('Option+click Add' in w[0] for w in s.words[-1]); s.pick('Off'); s.hit('Replace Add'); assert s.ext['fxbutton']=='0'; s.pick('Add Picker Button'); s.hit('Off'); assert s.ext['fxbutton']=='1'
 x,y=s.at('72%'); s.move(x+30,y); s.step(); s.G.mouse_cap=1; s.step(2); assert 'dim' not in s.ext; s.move(x-60,y); s.step(2); s.G.mouse_cap=0; s.step(2); assert s.ext['dim']=='30',s.ext.get('dim'); s.ext['dim']='72'
 settings('picker'); s.hit('Open'); assert s.cmds[-1].endswith('PluginPicker.lua') and s.win is None
@@ -211,6 +211,11 @@ assert put()==(6112,0,0,1,1) and put('Ef')==(0,0,0,1,1) and put(I_RECINPUT=-1)[0
 assert put(I_RECARM=1)==(0,1,0,1,1) and put(fx=[SY[0]])[0]==0 and put(newtrack=1,ext={'notrack':'1'})==(6112,0,0,1,2)
 assert put(ext={'midiin':'0'})[0]==0 and put(ext={'midiin':'2'})==(6112,1,1,1,1) and put(ext={'midiin':'2'},I_RECINPUT=4128)[:3]==(4128,1,1) and put(ext={'midiin':'2'},I_RECARM=1)[:3]==(0,1,0)
 assert put(chain='FX: Track 1 "A"')==(6112,0,0,1,1) and put(chain='FX: Track 1 "A" (input FX chain)')[0]==0,put(chain='FX: Track 1 "A"')
+# no track selected: effects and instruments apart. Up to 1.5.3 it was one setting, which counts until the second one is set
+def none(what,**ext):
+    install(); q=Sim(vw=2880,vh=1800); wire(q); q.fx=[SY,EF]; q.tracks=[{'name':'A','sel':False,'fx':[]}]; q.ptracks={'P0':q.tracks}; q.ext.update(ext); q.run(P); q.step(16); t=q.target; q.events.append('add\t'+q.view['fx'][what]['uid']+'\t0'); q.step(60); return len(q.tracks),t
+assert none('Sy')==none('Ef')==(1,'') and none('Sy',notrack='1')==none('Ef',notrack='1')==(2,'Add to: new track')
+assert none('Sy',notrackinst='1')==(2,'Add instruments to: new track') and none('Ef',notrackinst='1')[0]==1 and none('Sy',notrack='1',notrackinst='0')==(1,'Add FX to: new track') and none('Ef',notrack='1',notrackinst='0')[0]==2
 settings('picker'); s.pick('All MIDI inputs, armed'); s.hit('All MIDI inputs'); assert s.ext['midiin']=='2'; s.step(2); s.shot('/tmp/midi.png'); s.keys=[27]; s.step(2); s.ext.pop('midiin')
 # 32-bit and bridged plugins: names, a window outside of REAPER, a window that never comes
 def scan(fx,system='Win64',steps=700,**k):

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.4
+
+- Settings → Picker → Action if no track selected: separate for FX and instruments
+- Stream Deck: a bridged plugin added with a key gets its preview too
+
 ## 1.5.3
 
 - An instrument added to a track sets its input to all MIDI inputs, so you can play it at once. Settings → Picker → Track input for instruments: leave the input as it is, or also arm the track

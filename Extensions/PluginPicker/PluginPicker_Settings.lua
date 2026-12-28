@@ -51,11 +51,15 @@ function page.picker(x, y, w)
   y = U.group(x, y, w, "Adding a plugin", {
     { label = "Close the picker after adding", toggle = "closeadd" },
     { label = "Open the plugin window after adding", toggle = "openfx" },
-    { label = "Click with no track selected", choice = "notrack", names = { "Do nothing", "Add a new track" } },
     { label = "Track input for instruments", choice = "midiin", names = { "Leave as it is", "All MIDI inputs", "All MIDI inputs, armed" },
       sub = cfg.midiin > 0 and "For the first instrument on a track. A MIDI input you chose stays" or nil },
     { label = "Picker in FX windows", choice = "fxbutton", names = { "Off", "Add Picker Button", "Replace Add" },
       sub = cfg.fxbutton == 2 and (C.os == "mac" and "Option" or C.os == "win" and "Alt" or "Ctrl") .. "+click Add for REAPER's own browser" or nil },
+  })
+  local act = { "Do nothing", "Add a new track" }
+  y = U.group(x, y, w, "Action if no track selected", {
+    { label = "FX", choice = "notrack", names = act, after = function() C.set("notrackinst", cfg.notrackinst) end },      -- from now on two settings
+    { label = "Instrument", choice = "notrackinst", names = act },
   })
   y = U.group(x, y, w, "Appearance", {
     { label = "Thumbnail size", slider = "thumb", lo = 60, hi = 220, fmt = function(v) return v .. " px" end },

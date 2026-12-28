@@ -25,7 +25,10 @@ end
 local function target_text()
   if dest then return "Add to: " .. dest.label end
   local t = C.targets()
-  if #t == 0 then return cfg.notrack == 1 and "Add to: new track" or "" end
+  if #t == 0 then
+    local fx, inst = cfg.notrack == 1, cfg.notrackinst == 1
+    return fx and inst and "Add to: new track" or fx and "Add FX to: new track" or inst and "Add instruments to: new track" or ""
+  end
   if #t == 1 then return "Add to: " .. C.track_label(t[1]) end
   return "Add to tracks: " .. #t
 end
@@ -80,7 +83,7 @@ end
 -- The overlay fades out first; loading a plugin would otherwise freeze it halfway.
 local function add(p, newtrack, keep)
   if not dest and not newtrack and #C.targets() == 0 then
-    if cfg.notrack ~= 1 then return end
+    if not C.new_track(p) then return end
     newtrack = true
   end
   if keep or cfg.closeadd == 0 then insert(p, nil, newtrack, true) return end

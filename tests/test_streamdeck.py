@@ -72,7 +72,7 @@ assert a.keys['p']['image'].startswith('data:image/png') and a.keys['c']['image'
 a.press('p','plugin'); reaper(); assert adds(s)[0][1:3]==('VST3: B Comp (M)','Vocal'); a.wait(lambda:a.last('showOk')); assert ('show','VST3: B Comp (M)',3) in s.log
 for t in s.tracks: t['sel']=False
 a.press('p','plugin'); reaper(); a.wait(lambda:a.last('showAlert')); assert not adds(s); a.wait(lambda:a.title('p')=='Select\na track'); a.wait(lambda:a.title('p')=='B Comp')
-s.ext['notrack']='1'; n=len(s.tracks); a.press('p','plugin'); reaper(); assert len(s.tracks)==n+1; s.ext['notrack']='0'
+s.ext['notrack']='0'; s.ext['notrackinst']='1'; n=len(s.tracks); a.press('p','plugin'); reaper(); assert len(s.tracks)==n; s.ext['notrack']='1'; a.press('p','plugin'); reaper(); assert len(s.tracks)==n+1; s.ext['notrack']='0'
 # a plugin without a picture gets one, and the key shows it
 a.appear('q','plugin',3,0,{'uid':'a_comp__m'}); a.wait(lambda:a.title('q')); assert 'svg' in a.keys['q']['image']
 a.press('q','plugin'); reaper(); s.step(200); a.wait(lambda:a.keys['q']['image'].startswith('data:image/png'))

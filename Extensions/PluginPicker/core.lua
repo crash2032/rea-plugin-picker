@@ -24,7 +24,8 @@ C.defaults = {
   switch = 1,                               -- a button in the picker that switches between folders and categories
   native = 1,                               -- with folders: 0 leaves out REAPER's own categories
   midiin = 1,                               -- an instrument added to a track: 0 leaves its input, 1 all MIDI inputs, 2 also arms it
-  notrack = 0,                              -- click with no track selected: 0 does nothing, 1 adds a new track
+  notrack = 0,                              -- effect, no track selected: 0 does nothing, 1 adds a new track
+  notrackinst = 0,                          -- the same for an instrument; until it is set, notrack counts
   fxbutton = 1,                             -- FX windows: 0 no button, 1 a Picker button after Remove, 2 the Add button opens the picker
   closeadd = 1, openfx = 1, blur = 1, autocap = 1,
   delay = 15,        -- tenths of a second before a preview is taken
@@ -32,7 +33,9 @@ C.defaults = {
 C.cfg = {}
 function C.load_cfg()
   for k, d in pairs(C.defaults) do C.cfg[k] = tonumber(r.GetExtState("PluginPicker", k)) or d end
+  if r.GetExtState("PluginPicker", "notrackinst") == "" then C.cfg.notrackinst = C.cfg.notrack end      -- one setting up to 1.5.3
 end
+function C.new_track(p) return C.cfg[p.inst and "notrackinst" or "notrack"] == 1 end      -- with no track selected
 function C.set(k, v)
   C.cfg[k] = v
   r.SetExtState("PluginPicker", k, tostring(v), true)
