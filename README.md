@@ -6,6 +6,8 @@ Browse your plugins by their looks. Every plugin floats above it as a picture, o
 
 [Watch the short video on YouTube](https://youtu.be/87adfp_JW3U)
 
+[Reaper Forum](https://forum.cockos.com/showthread.php?t=313692)
+
 By [Abyss Sound Studio](https://abyss-prod.com/).
 
 ## Install
