@@ -201,6 +201,17 @@ q.events.append('switch'); q.step(3); assert q.open and (q.ext['folders'],q.ext[
 q.events.append('switch'); q.step(3); assert (q.ext['folders'],q.ext['native'])==('0','1') and 'My EQs' not in q.view['cats']['fx']; q.ext['folders']='1'; q.events.append('close'); q.step(3); q.run(P); q.step(16); assert q.view['opt']['switch']=='Show Folders'      # both: folders first
 q.events.append('close'); q.step(3); q.ext['page']='categories'; q.run('PluginPicker_Settings.lua'); q.step(3); q.hit('Button for folders in the picker'); assert q.ext['switch']=='0'; q.keys=[27]; q.step(2); q.run(P); q.step(16); assert q.view['opt']['switch']==''; q.ext.pop('switch')
 os.remove('/tmp/rp/reaper-fxfolders.ini'); q.events.append('close'); q.step(3); q.run(P); q.step(16); assert q.view['opt']['switch']==''
+# the first instrument on a track: all MIDI inputs
+SY,EF=('VST3i: Sy (M)','sy.vst3'),('VST3: Ef (M)','ef.vst3')
+def put(what='Sy',chain=None,newtrack=0,ext={},**track):
+    install(); q=Sim(vw=2880,vh=1800); wire(q); q.fx=[SY,EF]; q.tracks=[dict({'name':'A','sel':not newtrack,'fx':[]},**track)]; q.ptracks={'P0':q.tracks}; q.ext.update(ext)
+    if chain: q.ext['chain']=chain
+    q.run(P); q.step(16); q.events.append('add\t'+q.view['fx'][what]['uid']+'\t0'); q.step(200); t=q.tracks[-1]; return t.get('I_RECINPUT',0),t.get('I_RECARM',0),t.get('I_RECMON',0),len(t['fx']),len(q.tracks)
+assert put()==(6112,0,0,1,1) and put('Ef')==(0,0,0,1,1) and put(I_RECINPUT=-1)[0]==6112 and put(I_RECINPUT=4096+32)[0]==4128 and put(I_RECINPUT=1024)[0]==6112
+assert put(I_RECARM=1)==(0,1,0,1,1) and put(fx=[SY[0]])[0]==0 and put(newtrack=1,ext={'notrack':'1'})==(6112,0,0,1,2)
+assert put(ext={'midiin':'0'})[0]==0 and put(ext={'midiin':'2'})==(6112,1,1,1,1) and put(ext={'midiin':'2'},I_RECINPUT=4128)[:3]==(4128,1,1) and put(ext={'midiin':'2'},I_RECARM=1)[:3]==(0,1,0)
+assert put(chain='FX: Track 1 "A"')==(6112,0,0,1,1) and put(chain='FX: Track 1 "A" (input FX chain)')[0]==0,put(chain='FX: Track 1 "A"')
+settings('picker'); s.pick('All MIDI inputs, armed'); s.hit('All MIDI inputs'); assert s.ext['midiin']=='2'; s.step(2); s.shot('/tmp/midi.png'); s.keys=[27]; s.step(2); s.ext.pop('midiin')
 # 32-bit and bridged plugins: names, a window outside of REAPER, a window that never comes
 def scan(fx,system='Win64',steps=700,**k):
     install(); q=Sim(vw=2880,vh=1800); q.system=system; wire(q); q.fx=fx; q.tried=[]; q.ext.update(vst2='1'); q.projects=['P0']; q.cur=0

@@ -23,6 +23,7 @@ C.defaults = {
   folders = 0,                              -- 1: the folders of REAPER's FX browser are categories too
   switch = 1,                               -- a button in the picker that switches between folders and categories
   native = 1,                               -- with folders: 0 leaves out REAPER's own categories
+  midiin = 1,                               -- an instrument added to a track: 0 leaves its input, 1 all MIDI inputs, 2 also arms it
   notrack = 0,                              -- click with no track selected: 0 does nothing, 1 adds a new track
   fxbutton = 1,                             -- FX windows: 0 no button, 1 a Picker button after Remove, 2 the Add button opens the picker
   closeadd = 1, openfx = 1, blur = 1, autocap = 1,
@@ -666,10 +667,24 @@ function C.chain(title)
   end
 end
 
+-- A track that gets its first instrument listens to all MIDI inputs, like REAPER's own "Insert virtual instrument".
+-- A MIDI input chosen before stays, and so does a track that is armed: it may be about to record audio.
+local function midi_input(tr)
+  if C.cfg.midiin == 0 or tr == r.GetMasterTrack(0) then return end
+  local input, armed = math.floor(r.GetMediaTrackInfo_Value(tr, "I_RECINPUT")), r.GetMediaTrackInfo_Value(tr, "I_RECARM") > 0
+  local midi = input >= 0 and input & 4096 ~= 0
+  if armed and not midi then return end
+  if not midi then r.SetMediaTrackInfo_Value(tr, "I_RECINPUT", 4096 | 63 << 5) end      -- 63: all devices, channel 0: all channels
+  if C.cfg.midiin == 2 and not armed then
+    r.SetMediaTrackInfo_Value(tr, "I_RECARM", 1)
+    r.SetMediaTrackInfo_Value(tr, "I_RECMON", 1)
+  end
+end
 -- Adds the plugin to one FX chain. Returns its index there, or nil and a message.
 function C.insert_chain(p, d)
   if not r.ValidatePtr2(0, d.take or d.tr, d.take and "MediaItem_Take*" or "MediaTrack*") then return nil, "That FX window no longer exists" end
-  local pos = (p.inst and d.tr and not d.rec and r.TrackFX_GetInstrument(d.tr) < 0) and -1000 or -1
+  local first = p.inst and d.tr and not d.rec and r.TrackFX_GetInstrument(d.tr) < 0
+  local pos = first and -1000 or -1
   local on, at = d.take or d.tr, d.rec and 0x1000000 or 0
   local idx
   r.Undo_BeginBlock2(0)
@@ -678,6 +693,7 @@ function C.insert_chain(p, d)
   else
     idx = add_any(p, function(n) return r.TrackFX_AddByName(on, n, d.rec == true, pos) end, function(i) return r.TrackFX_GetNamedConfigParm(on, at + i, "fx_ident") end, function(i) r.TrackFX_Delete(on, at + i) end)
   end
+  if first and idx >= 0 then midi_input(d.tr) end
   r.Undo_EndBlock2(0, "Plugin Picker: " .. p.disp, -1)
   if idx < 0 then return nil, "REAPER could not load " .. p.disp end
   C.used(p)
@@ -707,8 +723,9 @@ function C.insert(p, tracks, newtrack)
   local ftr, ffx
   for _, tr in ipairs(tracks) do
     -- an instrument goes in front of the effects, unless the channel already has one
-    local pos = (p.inst and r.TrackFX_GetInstrument(tr) < 0) and -1000 or -1
-    local idx = add_fx(tr, p, pos)
+    local first = p.inst and r.TrackFX_GetInstrument(tr) < 0
+    local idx = add_fx(tr, p, first and -1000 or -1)
+    if first and idx >= 0 then midi_input(tr) end
     if idx >= 0 and not ftr then ftr, ffx = tr, idx end
   end
   r.PreventUIRefresh(-1)

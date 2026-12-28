@@ -66,7 +66,8 @@ class Sim:
     def r_GetSelectedTrack2(s,p,i,m): return [t for t in s.tracks if t['sel']][i]
     master={'name':'MASTER','sel':False,'fx':[]}
     def r_GetMasterTrack(s,p): return s.master
-    def r_GetMediaTrackInfo_Value(s,t,k): return float(s.tracks.index(t)+1)
+    def r_GetMediaTrackInfo_Value(s,t,k): return float(s.tracks.index(t)+1) if k not in ('I_RECINPUT','I_RECARM','I_RECMON') else float(t.get(k,0))
+    def r_SetMediaTrackInfo_Value(s,t,k,v): assert k in ('I_RECINPUT','I_RECARM','I_RECMON'); t[k]=v; return True
     def r_GetTrackName(s,t): return True, t['name'] or 'Track %d'%(s.tracks.index(t)+1)
     def r_GetProjectStateChangeCount(s,p): return len(s.log)
     def r_Undo_BeginBlock2(s,p): s.undo=getattr(s,'undo',0)+1

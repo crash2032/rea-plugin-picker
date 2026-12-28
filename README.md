@@ -34,6 +34,7 @@ On macOS allow REAPER in System Settings → Privacy & Security → Screen Recor
 - **Type** to search, **Enter** adds, **Esc** closes, arrows move
 - **Click** adds and closes, **Shift+click** adds and stays
 - **Drag** onto a track. An instrument dropped on empty space gets a new track
+- **Instruments** go in front of the effects, and the first one on a track sets its input to all MIDI inputs. A MIDI input you chose stays. Settings → Picker can leave the input alone or also arm the track
 - **Right-click**: favorite, change the category, update the preview or choose a picture of your own (PNG, JPG), hide
 - Pinch, or Ctrl+wheel on Windows and Linux, changes the thumbnail size
 - The **Picker** button next to Add and Remove in an FX window adds to that chain

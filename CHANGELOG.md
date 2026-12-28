@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.3
+
+- An instrument added to a track sets its input to all MIDI inputs, so you can play it at once. Settings → Picker → Track input for instruments: leave the input as it is, or also arm the track
+
 ## 1.5.2
 
 - Previews of bridged plugins on macOS too, such as Intel plugins on Apple silicon. On Windows their windows are found more reliably
