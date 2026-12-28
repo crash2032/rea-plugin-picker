@@ -167,4 +167,11 @@ t=tags(); assert 'echo_one=Noise\r' in t and 'G_a_b.vst3=Synth\r' in t and 'Delt
 q=manage(); q.hit('Synth',cat=True); q.step(20); p=q.at('Gamma'); q.click(*p); q.click(*p); assert q.sees('Added to Synth: 1 plugin'); q.r_ShowMessageBox=None
 q=manage(); q.hit('Synth',cat=True); q.hit('Echo'); q.keys=[1]; q.step(2); q.keys=[13]; q.step(2); assert q.sees('Added to Synth: 4 plugins'),q.words[-1]; q.answer=6; q.win=None; q.step(2); assert 'Save the changes' in q.box and 'echo_one=Synth' in tags() and q.dead
 q=manage(); os.remove(TAGS); q.run('PluginPicker_Categories.lua'); q.step(4); q.inp='New'; q.pick('New category with this plugin…'); q.hit('Beta',btn=2); q.hit('Save'); assert tags()=='[category]\nShell.vst3<12=New\n',tags()
+# "Show in Picker": only after Save, REAPER's file stays as it is, All and Instruments are always there
+q=manage(); q.hit('EQ',cat=True); q.hit('Show in Picker'); assert any('hidden' in w[0] for w in q.words[-1]) and 'cathide' not in q.ext; q.answer=6; q.hit('Cancel'); assert 'Discard' in q.box and 'cathide' not in q.ext and not q.win
+q=manage(); q.hit('EQ',cat=True); q.hit('Show in Picker'); q.shot('/tmp/show.png'); q.hit('No category',cat=True); q.hit('Show in Picker'); q.hit('Synth',cat=True); q.hit('Show in Picker'); assert any('Only instruments' in w[0] for w in q.words[-1]); q.hit('Save')
+v=read_view(D+'view.tsv'); assert q.ext['cathide']=='EQ|Other' and q.ext['catmode']=='1' and tags()==START and not getattr(q,'reloads',0) and v['cats']['fx']==['Mine'] and v['cats']['inst']==['Instruments'] and 'Alpha' in v['fx'],(q.ext,v['cats'])
+q=manage(catmode='1',cathide='EQ|Other'); q.inp='Tone'; q.pick('Rename…'); q.hit('EQ',cat=True,btn=2); q.hit('No category',cat=True); q.hit('Show in Picker'); q.hit('Save'); assert q.ext['cathide']=='Tone' and 'Al_pha_1.vst3=Tone' in tags()
+q=manage(catmode='1',cathide='EQ'); q.pick('Delete'); q.hit('EQ',cat=True,btn=2); q.hit('Save'); assert q.ext['cathide']=='' and q.ext['catmode']=='1'
+q=manage(catmode='0',cathide='EQ|Dynamics'); q.hit('EQ',cat=True); q.hit('Show in Picker'); q.hit('Save'); assert q.ext['cathide']=='EQ'      # all were shown: only this one goes
 print('ALL OK')

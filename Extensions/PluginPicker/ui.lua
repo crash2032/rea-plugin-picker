@@ -275,6 +275,23 @@ function U.switch(key, on, xr, yc)
   return 46
 end
 
+-- A box with a tick and a label after it, right-aligned. Returns true when pressed, and its width.
+function U.checkbox(label, on, xr, yc, off)
+  local k = MAC and 14 or 18
+  local tw = math.ceil(U.width(BODY, label)) + 2
+  local w = k + 7 + tw
+  local x, y = xr - w, yc - k/2
+  local hot = not off and U.over(x - 4, yc - 13, w + 8, 26)
+  if on then U.box(x, y, k, k, MAC and 4 or T.btnr - (LINUX and 3 or 0), off and T.btn or T.accent)
+  else U.box(x, y, k, k, MAC and 4 or T.btnr - (LINUX and 3 or 0), hot and T.btn or T.field, T.off) end
+  if on then
+    color(off and T.dim or T.on)
+    stroke(x + k*.24, y + k*.48, x + k*.43, y + k*.67, x + k*.77, y + k*.27)
+  end
+  U.text(BODY, label, x + k + 7, yc - 13, tw + 2, 26, 4, off and T.dim or T.text)
+  return U.clicked(x - 4, yc - 13, w + 8, 26), w
+end
+
 function U.button(label, x, y, w, primary, off)    -- true when pressed
   local h = T.btnh
   local hot = not off and U.over(x, y, w, h)

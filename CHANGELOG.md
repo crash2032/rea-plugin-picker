@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.4.1
+
+- Manage categories: "Show in Picker" for every category
+
 ## 1.4.0
 
 - REAPER starts without waiting for Plugin Picker: the plugin list is read when the picker is opened, not at the start. The picker shows the last list at once and updates it

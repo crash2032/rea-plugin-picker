@@ -45,6 +45,7 @@ Categories are the ones REAPER has for your plugins. Instruments share one categ
 - **Manage categories**: Settings → Categories → Manage, or Extensions → Plugin Picker → Manage categories. Left the categories, in the middle the plugins of the selected one, right all plugins with a search field
   - Drag plugins from the right into the middle, or onto any category. Drag them out of the middle to remove or move them
   - Hold Cmd (Ctrl on Windows and Linux) or Shift to select several
+  - **Show in Picker** above the plugins switches the selected category on or off in the picker. All and Instruments are always there
   - Right-click a category to rename or delete it, or to make a new one. Right-click plugins to add, move or remove them
   - **Save** changes REAPER's own categories, so its FX browser shows them too. **Cancel** changes nothing
 

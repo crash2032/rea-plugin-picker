@@ -14,6 +14,9 @@ local NONE = {}                                               -- stands for "no 
 local all, cats, cur, query, focus, status = nil, nil, nil, "", RIGHT, nil
 local empty = {}                                              -- new categories without plugins: REAPER cannot keep them
 local ops = {}                                                -- renamed and deleted categories, in order
+local off = C.cfg.catmode == 1 and C.hidden_cats() or {}      -- categories the picker does not show
+local function off_sig() local t = {}; for c in pairs(off) do t[#t+1] = c end; table.sort(t); return table.concat(t, "|") end
+local off_was = off_sig()
 local shown = { [MID] = {}, [RIGHT] = {} }                    -- the plugins in a column
 local sel = { [MID] = {}, [RIGHT] = {} }                      -- selected plugins
 local anchor = {}                                             -- where a Shift+click starts
@@ -27,6 +30,7 @@ local function changes()
   for _, g in ipairs(all) do if sig(g) ~= g.was then t[#t+1] = g end end
   return t
 end
+local function unsaved() return #changes() > 0 or #ops > 0 or off_sig() ~= off_was end
 local function filter()
   local words = {}
   for w in C.lower(query):gmatch("%S+") do words[#words+1] = w end
@@ -39,7 +43,6 @@ local function filter()
   end
   shown[MID], shown[RIGHT] = a, b
 end
-local dirty = 0
 local function refresh()
   local n, none = {}, 0
   for _, g in ipairs(all) do
@@ -59,7 +62,6 @@ local function refresh()
   for _, c in ipairs(cats) do if c.name == cur then still = true end end
   if not still then cur = cats[2] and cats[2].name or NONE end
   filter()
-  dirty = #changes()
 end
 local function show(c) if c ~= cur then cur = c; sel[MID], anchor[MID] = {}, nil; U.pos[MID] = 0; filter() end end
 local function plural(n, w) return n .. " " .. w .. (n == 1 and "" or "s") end
@@ -117,6 +119,7 @@ local function rename(c)
     end
   end
   if empty[c] then local e = empty[c]; empty[c] = nil; if not old then empty[s] = e end end
+  if off[c] then off[c] = nil; if not old then off[s] = true end end
   ops[#ops+1] = { c, s }
   if cur == c then cur = s end
   status = c .. " is now " .. s
@@ -131,7 +134,7 @@ local function delete(c)
       g.cats = t; n = n + 1
     end
   end
-  empty[c] = nil
+  empty[c], off[c] = nil, nil
   ops[#ops+1] = { c, false }
   if cur == c then sel[MID] = {} end
   status = ("Deleted %s. %s left it"):format(c, plural(n, "plugin"))
@@ -150,8 +153,12 @@ local function save()
     if not (r.PluginPicker_ReloadCategories and r.PluginPicker_ReloadCategories()) then
       r.ShowMessageBox("Saved. To see it in REAPER's own FX browser, press F5 there or restart REAPER.", "Plugin Picker", 0)
     end
-    C.write_view(C.load_list(), "")
   end
+  if off_sig() ~= off_was then
+    C.set_hidden_cats(off)
+    if next(off) then C.set("catmode", 1) end                 -- the same as "Only selected" in Settings
+  end
+  if unsaved() then C.write_view(C.load_list(), "") end
   return true
 end
 
@@ -235,7 +242,7 @@ local function column_left(x, y, w, h)
     if aim then target = c.name end
     row_back(0, ry, w - 6, on or aim, focus == LEFT and not drag or aim, over and not drag)
     local lit = (on and focus == LEFT and not drag or aim) and T.on
-    U.text(U.BODY, c.name == NONE and "No category" or c.name, 13, ry, w - 62, RH, 4, lit or c.name == NONE and T.dim or T.text)
+    U.text(U.BODY, c.name == NONE and "No category" or c.name, 13, ry, w - 62, RH, 4, lit or (c.name == NONE or off[c.name]) and T.dim or T.text)
     U.text(U.SMALL, tostring(c.n), w - 56, ry, 34, RH, 6, lit or T.dim)
     if U.pressed(0, ry, w - 20, RH) or m.right and U.over(0, ry, w - 20, RH) then show(c.name); focus = LEFT end
     if m.double and U.over(0, ry, w - 20, RH) and c.name ~= NONE then m.edit = c.name end
@@ -323,6 +330,20 @@ local function key(k)
 end
 
 ---------------------------------------------------------------- window
+-- "Show in Picker" for the selected category. Plugins without a category are under Other there.
+local function show_box(xr, yc)
+  local fx = false                                            -- instruments have their own category in the picker, always
+  for _, g in ipairs(shown[MID]) do if not g.inst then fx = true break end end
+  local only = #shown[MID] > 0 and not fx
+  local c = cur == NONE and C.OTHER or cur
+  local hit, w = U.checkbox("Show in Picker", only or not off[c], xr, yc, only)
+  if hit and only then status = "Only instruments here. The picker always shows them under Instruments."
+  elseif hit then
+    off[c] = not off[c] or nil
+    status = c .. (off[c] and " is hidden in the picker. Its plugins stay under All." or " is shown in the picker.")
+  end
+  return w
+end
 local function draw()
   local W, H, pad = U.W, U.H, 14
   local top, bottom = pad + T.btnh + 10, H - T.btnh - 2*pad
@@ -336,8 +357,8 @@ local function draw()
 
   U.text(U.TITLE, "Categories", x1 + 4, pad, w1 - 60, T.btnh, 4, T.text)
   if U.button("+", x1 + w1 - 34, pad, 34) then m.menu = function() new_cat() end end
-  U.text(U.TITLE, cur == NONE and "No category" or cur, x2 + 4, pad, w2 - 90, T.btnh, 4, T.text)
-  U.text(U.SMALL, plural(#shown[MID], "plugin"), x2 + w2 - 90, pad, 86, T.btnh, 6, T.dim)
+  local bw = show_box(x2 + w2 - 4, pad + T.btnh / 2)
+  U.text(U.TITLE, cur == NONE and "No category" or cur, x2 + 4, pad, w2 - bw - 20, T.btnh, 4, T.text)
   U.text(U.TITLE, "All plugins", x3 + 4, pad, 100, T.btnh, 4, T.text)
   local sx = x3 + 108
   local q = U.search(query, sx, pad - 1, w3 - 108, focus == "search", "Search")
@@ -390,7 +411,7 @@ local function finish() gfx.quit(); if back then C.run("PluginPicker_Settings.lu
 local started
 local function loop()
   if not U.frame() then                                       -- closed with the button of the window
-    if all and (dirty > 0 or #ops > 0) and r.ShowMessageBox("Save the changes to your categories?", "Plugin Picker", 4) == 6 then save() end
+    if all and unsaved() and r.ShowMessageBox("Save the changes to your categories?", "Plugin Picker", 4) == 6 then save() end
     r.DeleteExtState("PluginPicker", "page", false)
     return
   end
@@ -412,7 +433,7 @@ local function loop()
   U.done()
   if m.menu then local f = m.menu; m.menu = nil; m.from = nil; f() end      -- menus and questions hold everything up, so after drawing
   if m.edit then local c = m.edit; m.edit = nil; m.from = nil; rename(c) end
-  if want == "cancel" and (dirty > 0 or #ops > 0) and r.ShowMessageBox("Discard the changes to your categories?", "Plugin Picker", 4) ~= 6 then want = nil end
+  if want == "cancel" and unsaved() and r.ShowMessageBox("Discard the changes to your categories?", "Plugin Picker", 4) ~= 6 then want = nil end
   if want == "save" and not save() then want = nil end
   if want then finish() return end
   r.defer(loop)
