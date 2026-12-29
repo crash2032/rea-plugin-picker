@@ -43,6 +43,9 @@ function C.set(k, v)
   r.SetExtState("PluginPicker", k, tostring(v), true)
 end
 C.load_cfg()
+-- The font of the picker and of its windows: a family of the system, "" for the usual one.
+function C.font() return r.GetExtState("PluginPicker", "font") end
+function C.set_font(s) r.SetExtState("PluginPicker", "font", s, true) end
 -- Categories switched off in Settings. Stored this way round, so a new category in REAPER shows up by itself.
 -- inst: the ones of instruments, which have a list of their own.
 function C.hidden_cats(inst)
@@ -476,6 +479,7 @@ function C.write_view(list, target, state)
   opt("missing", missing)
   opt("target", target)
   opt("switch", C.switch_label())
+  opt("font", C.font())
   for k, v in pairs(state or {}) do opt(k, v) end
   out[#out+1] = "C\tinst\t" .. clean(table.concat(inst, "|"))
   out[#out+1] = "C\tfx\t" .. clean(table.concat(fx, "|"))

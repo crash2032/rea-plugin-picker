@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.7.0
+
+- Choose the font of the picker and of its windows from the fonts of your system: Settings → Picker → Appearance → Font. Default is the one it had so far
+
 ## 1.6.2
 
 - A plugin can be in several categories with a right-click in the picker: Category now has a check mark for each of them, a click puts the plugin in or takes it out

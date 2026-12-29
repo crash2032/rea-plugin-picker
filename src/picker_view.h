@@ -19,6 +19,9 @@ const char *PPCaptureBridged(const char *name, int any, const char *big, const c
 const char *PPSetPicture(const char *file, const char *big, const char *small);
 const char *PPCapture(void *hwnd, const char *big, const char *small);     // Windows, Linux: picture of a plugin window; "ok width height" or an error word
 void *PPFindBrowser();                           // REAPER's FX browser window, open or hidden; 0 when it has not been used yet
+// Fonts of the system. Without a name: the families, one per line. With one: "height of a line for size 1, tab, name of the regular face, tab, name of
+// the bold one", or "" when there is no such family
+const char *PPFonts(const char *family);
 double PPViewScale();
 void PPViewQuit();
 #ifndef __APPLE__

@@ -156,6 +156,28 @@ static void spring(CALayer *l, NSString *key, id to, double stiffness)
   [l addAnimation:a forKey:key];
 }
 static NSColor *gray(double v, double a) { return [NSColor colorWithSRGBRed:v green:v blue:v alpha:a]; }
+// The font chosen in Settings, or that of the system
+static NSString *g_face;
+static NSFont *uiFont(double size, NSFontWeight weight)
+{
+  if (g_face.length) {
+    const int w = weight >= NSFontWeightSemibold ? 9 : weight >= NSFontWeightMedium ? 6 : 5;
+    NSFont *f = [NSFontManager.sharedFontManager fontWithFamily:g_face traits:0 weight:w size:size];
+    if (!f) f = [NSFontManager.sharedFontManager fontWithFamily:g_face traits:0 weight:5 size:size];
+    if (f) return f;
+  }
+  return [NSFont systemFontOfSize:size weight:weight];
+}
+// Places a line of text. The frames are made for the font of the system, another one can be taller: it gets the room it needs, around the same middle.
+static void seat(CATextLayer *t, CGRect r, int lines = 1)
+{
+  if (g_face.length) {
+    NSFont *f = (__bridge NSFont *)t.font;
+    const double h = ceil((f.ascender - f.descender + f.leading) * lines) + 1;
+    r = CGRectMake(r.origin.x, round(CGRectGetMidY(r) - h / 2), r.size.width, h);
+  }
+  t.frame = r;
+}
 static CATextLayer *makeText(NSString *s, NSFont *f, NSColor *c, double scale)
 {
   CATextLayer *t = [CATextLayer layer];
@@ -385,7 +407,7 @@ static NSWindow *g_main;
   NSMutableArray *every = [NSMutableArray arrayWithObject:@"all"];       // All, Instruments, the effects, then the personal lists
   [every addObjectsFromArray:d.instCats ?: @[]]; [every addObjectsFromArray:d.fxCats ?: @[]];
   if (fav) [every addObject:@"fav"]; if (rec) [every addObject:@"recent"]; if (hid) [every addObject:@"hidden"];
-  NSFont *nf = [NSFont systemFontOfSize:16 weight:NSFontWeightRegular], *bf = [NSFont systemFontOfSize:25 weight:NSFontWeightMedium];
+  NSFont *nf = uiFont(16, NSFontWeightRegular), *bf = uiFont(25, NSFontWeightMedium);
   NSSize (^sz)(NSString *) = ^NSSize(NSString *k) {
     const BOOL on = [k isEqual:self.root.filter] && !self.root.query.length;
     return sizeOf(title[k] ?: k, on ? bf : nf);
@@ -500,13 +522,13 @@ static int score(PPItem *p, NSString *q)
 
   CALayer *g = _glass.stage;
   const double s = self.px, W = b.size.width;
-  _search = makeText(@"", [NSFont systemFontOfSize:22 weight:NSFontWeightSemibold], gray(1, 1), s);
+  _search = makeText(@"", uiFont(22, NSFontWeightSemibold), gray(1, 1), s);
   _search.alignmentMode = kCAAlignmentCenter;
-  _target = makeText(@"", [NSFont systemFontOfSize:14], gray(1, .72), s); _target.alignmentMode = kCAAlignmentCenter;
-  _gear = makeText(@"Settings", [NSFont systemFontOfSize:13], gray(1, .65), s); _gear.alignmentMode = kCAAlignmentRight;
-  _scan = makeText(@"", [NSFont systemFontOfSize:13], gray(1, .65), s); _scan.alignmentMode = kCAAlignmentRight;
-  _swap = makeText(@"", [NSFont systemFontOfSize:13], gray(1, .65), s); _swap.alignmentMode = kCAAlignmentRight;
-  _swap.frame = CGRectMake(W - 138, b.size.height - 36, 120, 18);      // Settings in the top corner, this one in the bottom corner
+  _target = makeText(@"", uiFont(14, NSFontWeightRegular), gray(1, .72), s); _target.alignmentMode = kCAAlignmentCenter;
+  _gear = makeText(@"Settings", uiFont(13, NSFontWeightRegular), gray(1, .65), s); _gear.alignmentMode = kCAAlignmentRight;
+  _scan = makeText(@"", uiFont(13, NSFontWeightRegular), gray(1, .65), s); _scan.alignmentMode = kCAAlignmentRight;
+  _swap = makeText(@"", uiFont(13, NSFontWeightRegular), gray(1, .65), s); _swap.alignmentMode = kCAAlignmentRight;
+  seat(_swap, CGRectMake(W - 138, b.size.height - 36, 120, 18));      // Settings in the top corner, this one in the bottom corner
   _caret = [CALayer layer]; _caret.backgroundColor = NSColor.controlAccentColor.CGColor; _caret.cornerRadius = 1; _caret.opacity = 0;
   _lens = [CALayer layer];
   NSImage *icon = nil;
@@ -514,12 +536,12 @@ static int score(PPItem *p, NSString *q)
     imageWithSymbolConfiguration:[[NSImageSymbolConfiguration configurationWithPointSize:19 weight:NSFontWeightMedium]
       configurationByApplyingConfiguration:[NSImageSymbolConfiguration configurationWithPaletteColors:@[ gray(1, .9) ]]]];
   if (icon) { _lens.contents = [icon layerContentsForContentsScale:s]; _lens.contentsScale = s; _lens.frame = CGRectMake((W - icon.size.width) / 2, 18, icon.size.width, icon.size.height); }
-  _search.frame = CGRectMake(0, 15, W, 30); _target.frame = CGRectMake(W * .2, 47, W * .6, 20);
-  _gear.frame = CGRectMake(W - 96, 18, 78, 18); _scan.frame = CGRectMake(W - 300, 18, 190, 18);
+  seat(_search, CGRectMake(0, 15, W, 30)); seat(_target, CGRectMake(W * .2, 47, W * .6, 20));
+  seat(_gear, CGRectMake(W - 96, 18, 78, 18)); seat(_scan, CGRectMake(W - 300, 18, 190, 18));
   _plate = [CALayer layer]; _plate.backgroundColor = gray(.03, .94).CGColor; _plate.cornerRadius = 9; _plate.opacity = 0;
   _plate.shadowOpacity = .5; _plate.shadowRadius = 10; _plate.shadowOffset = CGSizeMake(0, 4);
-  _tagName = makeText(@"", [NSFont systemFontOfSize:15 weight:NSFontWeightSemibold], gray(1, 1), s);
-  _tagInfo = makeText(@"", [NSFont systemFontOfSize:12], gray(1, .65), s);
+  _tagName = makeText(@"", uiFont(15, NSFontWeightSemibold), gray(1, 1), s);
+  _tagInfo = makeText(@"", uiFont(12, NSFontWeightRegular), gray(1, .65), s);
   [_plate addSublayer:_tagName]; [_plate addSublayer:_tagInfo];
   for (CALayer *l in @[ _lens, _search, _caret, _target, _gear, _scan, _swap ]) { l.shadowOpacity = l == _caret ? 0 : .7; l.shadowRadius = 3; l.shadowOffset = CGSizeMake(0, 1); [g addSublayer:l]; }
   [g addSublayer:_plate];
@@ -541,7 +563,7 @@ static int score(PPItem *p, NSString *q)
   const double W = self.bounds.size.width;
   const BOOL typing = _query.length > 0;
   quiet(^{ self.search.string = self.query; self.swap.string = self.data.opt[@"switch"] ?: @""; self.scan.string = missing ? [NSString stringWithFormat:@"Capture previews: %d", missing] : @""; });
-  const double qw = sizeOf(_query, [NSFont systemFontOfSize:22 weight:NSFontWeightSemibold]).width;
+  const double qw = sizeOf(_query, uiFont(22, NSFontWeightSemibold)).width;
   quiet(^{ self.caret.frame = CGRectMake((W + qw) / 2 + 3, 18, 2, 24); });
   smooth(.2, ^{ self.lens.opacity = typing ? 0 : 1; self.caret.opacity = typing ? 1 : 0; });
   if (typing && ![_caret animationForKey:@"blink"]) {
@@ -670,7 +692,7 @@ static int score(PPItem *p, NSString *q)
   c.contentsGravity = kCAGravityResize; c.minificationFilter = kCAFilterTrilinear;
   [t addSublayer:c];
   p.tile = t; p.pic = c;
-  CATextLayer *x = makeText(p.name, [NSFont systemFontOfSize:13 weight:NSFontWeightMedium], gray(1, .88), self.px);
+  CATextLayer *x = makeText(p.name, uiFont(13, NSFontWeightMedium), gray(1, .88), self.px);
   x.alignmentMode = kCAAlignmentCenter; x.wrapped = YES;
   p.text = x; [t addSublayer:x];
   if (p.fav) { p.star = [CALayer layer]; p.star.backgroundColor = NSColor.systemYellowColor.CGColor; p.star.cornerRadius = 4; [t addSublayer:p.star]; }
@@ -683,8 +705,12 @@ static int score(PPItem *p, NSString *q)
   p.tile.shadowPath = path; CGPathRelease(path);
   const BOOL named = p.has && [_data num:@"names"];
   p.text.hidden = p.has && !named;
-  if (named) { p.text.wrapped = NO; p.text.frame = CGRectMake(-10, s.height + 5, s.width + 20, 17); }
-  else { const double h = MIN(s.height - 8, sizeOf(p.name, [NSFont systemFontOfSize:13 weight:NSFontWeightMedium]).width > s.width - 16 ? 34 : 17); p.text.frame = CGRectMake(8, (s.height - h) / 2, s.width - 16, h); }
+  if (named) { p.text.wrapped = NO; seat(p.text, CGRectMake(-10, s.height + 5, s.width + 20, 17)); }
+  else {
+    const BOOL two = sizeOf(p.name, uiFont(13, NSFontWeightMedium)).width > s.width - 16;
+    const double h = MIN(s.height - 8, two ? 34 : 17);
+    seat(p.text, CGRectMake(8, (s.height - h) / 2, s.width - 16, h), two && h > 24 ? 2 : 1);
+  }
   p.star.frame = CGRectMake(s.width - 14, 6, 8, 8);
 }
 - (void)load:(PPItem *)p urgent:(BOOL)urgent
@@ -811,12 +837,12 @@ static int score(PPItem *p, NSString *q)
   // name tag
   NSString *cats = [p.cats componentsJoinedByString:@", "];
   NSString *info = p.vendor.length ? [NSString stringWithFormat:@"%@  ·  %@", p.vendor, cats] : cats;
-  const double tw = MIN(v.size.width * .6, MAX(sizeOf(p.name, [NSFont systemFontOfSize:15 weight:NSFontWeightSemibold]).width, sizeOf(info, [NSFont systemFontOfSize:12]).width) + 28);
+  const double tw = MIN(v.size.width * .6, MAX(sizeOf(p.name, uiFont(15, NSFontWeightSemibold)).width, sizeOf(info, uiFont(12, NSFontWeightRegular)).width) + 28);
   const double tx = MAX(8, MIN(v.size.width - tw - 8, cx - v.origin.x - tw / 2)), ty = cy + h / 2 + 12;
   const BOOL shown = _plate.opacity > 0;
   quiet(^{
     self.tagName.string = p.name; self.tagInfo.string = info;
-    self.tagName.frame = CGRectMake(14, 6, tw - 26, 19); self.tagInfo.frame = CGRectMake(14, 26, tw - 26, 16);
+    seat(self.tagName, CGRectMake(14, 6, tw - 26, 19)); seat(self.tagInfo, CGRectMake(14, 26, tw - 26, 16));
     self.plate.frame = CGRectMake(tx, shown ? ty : ty - 8, tw, 49);
   });
   smooth(.22, ^{ self.plate.frame = CGRectMake(tx, ty, tw, 49); self.plate.opacity = 1; });
@@ -848,7 +874,7 @@ static int score(PPItem *p, NSString *q)
 - (BOOL)overSwap:(NSPoint)r
 {
   if (![_swap.string length]) return NO;
-  const double w = sizeOf(_swap.string, [NSFont systemFontOfSize:13]).width;
+  const double w = sizeOf(_swap.string, uiFont(13, NSFontWeightRegular)).width;
   return CGRectContainsPoint(CGRectMake(CGRectGetMaxX(_swap.frame) - w - 8, _swap.frame.origin.y - 8, w + 16, 34), r);
 }
 - (void)hoverAt:(NSPoint)w
@@ -920,8 +946,8 @@ static int score(PPItem *p, NSString *q)
   t.frame = CGRectMake(20, 10, s.width, s.height); t.shadowOpacity = .6; t.shadowRadius = 10; t.shadowOffset = CGSizeMake(0, 6);
   c.frame = t.bounds; c.cornerRadius = 6; c.masksToBounds = YES; c.contents = g_images[keyOf(_dragged, self.crop)]; c.backgroundColor = gray(.2, 1).CGColor;
   [t addSublayer:c]; [v.stage addSublayer:t];
-  _ghostText = makeText(_dragged.name, [NSFont systemFontOfSize:13 weight:NSFontWeightSemibold], gray(1, 1), self.px);
-  _ghostText.alignmentMode = kCAAlignmentCenter; _ghostText.frame = CGRectMake(0, s.height + 20, s.width + 40, 18);
+  _ghostText = makeText(_dragged.name, uiFont(13, NSFontWeightSemibold), gray(1, 1), self.px);
+  _ghostText.alignmentMode = kCAAlignmentCenter; seat(_ghostText, CGRectMake(0, s.height + 20, s.width + 40, 18));
   _ghostText.shadowOpacity = 1; _ghostText.shadowRadius = 3; _ghostText.shadowOffset = CGSizeZero;
   [v.stage addSublayer:_ghostText];
   [self moveGhost];
@@ -1045,6 +1071,37 @@ static int score(PPItem *p, NSString *q)
 // ------------------------------------------------------------------ the C interface
 static NSString *str(const char *s) { return [NSString stringWithUTF8String:s ?: ""] ?: @""; }
 
+// Height of a line as REAPER's script windows count it (SWELL): from the table for Windows, when the font has one
+static double lineOf(NSFont *f)
+{
+  double h = 0;
+  CFDataRef t = CTFontCopyTable((__bridge CTFontRef)f, kCTFontTableOS2, kCTFontTableOptionNoOptions);
+  if (t) {
+    const UInt8 *b = CFDataGetBytePtr(t); const double em = CTFontGetUnitsPerEm((__bridge CTFontRef)f);
+    if (CFDataGetLength(t) >= 78 && em > 0) h = ((b[74] << 8 | b[75]) + (b[76] << 8 | b[77])) / em;
+    CFRelease(t);
+  }
+  return h > 1 ? h : (f.ascender - f.descender) / f.pointSize;
+}
+const char *PPFonts(const char *family)
+{
+  static std::string out; out.clear();
+  NSFontManager *m = NSFontManager.sharedFontManager;
+  if (family && *family) {
+    NSFont *f = [m fontWithFamily:str(family) traits:0 weight:5 size:100], *b = f ? [m fontWithFamily:str(family) traits:NSBoldFontMask weight:9 size:100] ?: f : nil;
+    if (f) out = [NSString stringWithFormat:@"%.3f\t%@\t%@", lineOf(f), f.fontName, b.fontName].UTF8String;
+    return out.c_str();
+  }
+  for (NSString *n in [m.availableFontFamilies sortedArrayUsingSelector:@selector(localizedCaseInsensitiveCompare:)]) {
+    if (!n.length || [n hasPrefix:@"."]) continue;
+    NSCharacterSet *c = [m fontWithFamily:n traits:0 weight:5 size:12].coveredCharacterSet;      // not the ones with symbols only
+    if (c && ![c characterIsMember:'a']) continue;
+    if (!out.empty()) out += "\n";
+    out += n.UTF8String;
+  }
+  return out.c_str();
+}
+
 void PPViewInit(void *main)
 {
   id o = (__bridge id)main;
@@ -1061,6 +1118,7 @@ bool PPViewOpen(const char *file)
   PPData *d = [PPData read:str(file)];
   NSWindow *host = g_main ?: NSApp.mainWindow;
   if (!d || !host) return false;
+  g_face = d.opt[@"font"];
   g_events.clear();
   if (g_win) { [g_win orderOut:nil]; g_win = nil; g_root = nil; }
   PPWindow *w = [[PPWindow alloc] initWithContentRect:host.frame styleMask:NSWindowStyleMaskBorderless backing:NSBackingStoreBuffered defer:NO];

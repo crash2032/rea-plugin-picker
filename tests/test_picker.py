@@ -119,7 +119,7 @@ for blank,want in ((3,'ok'),(10**6,'failed')):
 # a small screen: the window stays inside it
 s=Sim(vw=1366,vh=768); s.system='Win64'; wire(s); s.run('PluginPicker_Settings.lua'); s.step(3); assert s.G.w<=1346 and s.G.h<=708
 # REAPER refuses other types when a script calls a function of an extension
-src=open(os.path.dirname(HERE)+'/src/reaper_pluginpicker.cpp').read(); api=re.findall(r'API\("\w+",[^"]+"([^"]+)"\)',src); assert len(api)==14
+src=open(os.path.dirname(HERE)+'/src/reaper_pluginpicker.cpp').read(); api=re.findall(r'API\("\w+",[^"]+"([^"]+)"\)',src); assert len(api)==15
 for d in api:
     ret,types=d.split('\\0')[:2]; assert {ret,*types.split(',')}<={'','void','bool','int','double','const char*','void*'},d
 
@@ -234,6 +234,16 @@ q.events.append('close'); q.step(20); q.ext['instcats']='0'; v=look(q); assert C
 q=inst(); q.ext['page']='categories'; q.run('PluginPicker_Settings.lua'); q.step(3); q.hit('Instrument Categories'); q.step(2); assert not q.sees('Manage instruments'); q.shot('/tmp/inst0.png'); q.hit('Categories for instruments'); q.step(2); assert q.ext['instcats']=='1' and q.sees('Manage instruments'); q.pick('Only selected'); q.hit('All categories'); q.step(2); q.hit('Synth   2'); q.step(2); assert q.ext['insthide']=='Synth' and 'cathide' not in q.ext and not q.sees('EQ   1'); q.shot('/tmp/inst1.png')
 q.keys=[27]; q.step(2); v=read_view(D+'view.tsv'); assert v['cats']['inst']==['Instruments','Drums','MIDI','Sampler']
 q.ext['page']='instruments'; q.run('PluginPicker_Settings.lua'); q.step(3); q.hit('Select none'); assert q.ext['insthide']=='Drums|MIDI|Sampler|Synth'; q.hit('Select all'); assert q.ext['insthide']==''; q.hit('Manage…'); assert q.cmds[-1].endswith('Categories.lua') and q.ext['page']=='instruments'
+# the font: default, then one of the system, in every window and in the picker; one that was removed falls back
+for sy,heavy in (('macOS-arm64','Lato Bold'),('Win64','Lato'),('Other','Lato')):
+    q=inst(); q.system=sy; assert look(q)['opt']['font']==''
+    q.ext['page']='picker'; q.run('PluginPicker_Settings.lua'); q.step(3); usual=q.fonts[1]; assert q.sees('Default'); q.hit('Choose…'); q.step(3); q.shot('/tmp/font1_%s.png'%sy[:3]); assert q.sees('DejaVu Serif') and q.sees('Search 6 fonts')
+    q.type('la'); assert q.sees('Lato') and not q.sees('Carlito'); q.hit('Lato'); q.step(2); assert q.ext['font']=='Lato' and q.fonts[1][2]=='Lato' and q.fonts[2][2]==heavy and bool(q.fonts[2][1])==(heavy=='Lato'),q.fonts
+    q.keys=[27]; q.step(2); assert not q.dead and q.sees('Carlito'); q.shot('/tmp/font2_%s.png'%sy[:3]); q.keys=[1685026670]; q.step(3); assert q.ext['font']=='Zed Mono'; q.keys=[30064]; q.step(3); assert q.ext['font']=='Lato'; q.hit('Done'); q.step(2); assert q.sees('Lato') and q.sees('Thumbnail size') and not q.sees('Carlito'); q.shot('/tmp/font3_%s.png'%sy[:3])
+    q.hit('Choose…'); q.hit('Picker'); q.step(2); assert q.sees('Thumbnail size'); q.hit('Choose…'); q.hit('Previews'); q.step(2); assert q.sees('Capture new'); q.hit('Picker'); q.step(2); assert q.sees('Thumbnail size'); q.keys=[27]; q.step(2); assert q.dead
+    assert look(q)['opt']['font']=='Lato'; q.run('PluginPicker_Categories.lua'); q.step(4); assert q.fonts[1][2]=='Lato'; q.keys=[27]; q.step(2)
+    q.ext['font']='Gone'; q.ext['page']='picker'; q.run('PluginPicker_Settings.lua'); q.step(3); assert q.fonts[1]==usual; q.hit('Choose…'); q.type('defa'); q.hit('Default'); assert q.ext['font']==''; q.keys=[13]; q.step(2); q.keys=[27]; q.step(2)
+Sim.r_PluginPicker_Fonts,f=None,Sim.r_PluginPicker_Fonts; q=inst(font='Lato'); q.ext['page']='picker'; q.run('PluginPicker_Settings.lua'); q.step(3); assert any('Restart REAPER' in w[0] for w in q.words[-1]); q.hit('Choose…'); assert q.sees('Thumbnail size'); Sim.r_PluginPicker_Fonts=f      # new scripts, extension not loaded yet
 # Manage from there: instruments only. A category effects have too keeps them
 def mi(system='macOS-arm64',page='instruments',**ext): q=inst(instcats='1',**ext); q.system=system; q.ext['page']=page; q.run('PluginPicker_Categories.lua'); q.step(4); return q
 for system in ('macOS-arm64','Win64','Other'):

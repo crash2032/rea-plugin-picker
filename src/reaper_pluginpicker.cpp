@@ -239,6 +239,7 @@ static void *va_debug(void **a, int n)   { return (void *)(n >= 1 ? PPViewDebug(
 static void *va_bridged(void **a, int n) { return (void *)(n >= 4 ? PPCaptureBridged(ARG(0), (int)(INT_PTR)a[1], ARG(2), ARG(3)) : "nowindow"); }
 static void *va_picture(void **a, int n) { return (void *)(n >= 3 ? PPSetPicture(ARG(0), ARG(1), ARG(2)) : "fail"); }
 static void *va_exists(void **a, int n)  { return (void *)(INT_PTR)(n >= 1 && path_exists(ARG(0)) ? 1 : 0); }
+static void *va_fonts(void **a, int n)   { return (void *)PPFonts(n >= 1 ? ARG(0) : ""); }
 static void *va_reload(void **, int)     { return (void *)(INT_PTR)(reload_categories() ? 1 : 0); }
 struct Api { const char *name; void *func; void *vararg; const char *def; };
 #define API(n, f, v, d) { "API_PluginPicker_" n "\0APIvararg_PluginPicker_" n "\0APIdef_PluginPicker_" n "\0", (void *)f, (void *)v, d }
@@ -257,6 +258,7 @@ static const Api g_api[] = {
   API("SetPicture",    PPSetPicture,    va_picture, "const char*\0const char*,const char*,const char*\0file,big,small\0Plugin Picker internal: takes a picture file as the preview of a plugin."),
   API("Exists",        path_exists,     va_exists,  "bool\0const char*\0path\0Plugin Picker internal: is there a file or folder? Does not open it."),
   API("ReloadCategories", reload_categories, va_reload, "bool\0\0\0Plugin Picker internal: REAPER reads the categories of its FX browser again."),
+  API("Fonts",         PPFonts,         va_fonts,   "const char*\0const char*\0family\0Plugin Picker internal: the fonts of the system, or the faces of one of them."),
   API("ViewDebug",     PPViewDebug,     va_debug,   "const char*\0const char*\0command\0Plugin Picker internal: used by the tests."),
 };
 

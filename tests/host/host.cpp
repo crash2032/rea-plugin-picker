@@ -134,6 +134,8 @@ static void at(double w, std::function<void()> f) { g_steps.push_back({ w, f });
 static void scenario()
 {
   at(.6, [] { str b = dbg("buttons"); logf("buttons: %s", b.c_str()); });
+  at(.1, [] { typedef const char *(*F)(const char *); F f = (F)g_api["PluginPicker_Fonts"]; double t = secs(); str l = f(""); int n = 1; for (char c : l) n += c == '\n';
+    logf("fonts: %d in %.0f ms: %.60s", n, (secs() - t) * 1000, l.c_str()); str one = l.substr(0, l.find('\n')); logf("first: %s", f(one.c_str())); logf("missing: '%s'", f("No Such Font")); });
   at(.3, [] { double t = secs(); bool ok = viewOpen(); logf("open: %d in %.0f ms", ok, (secs() - t) * 1000); });
   at(.12, [] { dbg("shot\t" + g_out + "/w0.png"); });
   at(1.5, [] { logf("%s", dbg("state").c_str()); dbg("shot\t" + g_out + "/w1.png"); int x, y; where("Massive", x, y); logf("Massive at %d %d", x, y); mouse(WM_MOUSEMOVE, x, y); });

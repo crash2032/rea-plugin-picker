@@ -150,6 +150,10 @@ class Sim:
     def r_PluginPicker_ViewClose(s,a): s.open=False
     def r_PluginPicker_ViewEvent(s): return s.events.pop(0) if s.events else ''
     def r_PluginPicker_ViewSay(s,t): s.said=t
+    faces={'Carlito':1.22,'DejaVu Serif':1.17,'Fira Sans':1.2,'FreeSans':1.1,'Lato':1.2,'Zed Mono':1.3}       # the fonts of this system and their line heights
+    def r_PluginPicker_Fonts(s,n):
+        if not n: return '\n'.join(sorted(s.faces))
+        return '%.3f\t%s\t%s'%(s.faces[n],n,n+' Bold') if n in s.faces else ''
     def r_PluginPicker_ViewTarget(s,t): s.target=t
     def r_PluginPicker_ViewDragLabel(s,t): s.label=t
     def r_MB(s,t,h,k): s.box=t; return 1
@@ -176,7 +180,7 @@ class Sim:
         if d>=0:
             if d not in s.icr: s.icr[d]=cairo.Context(s.imgs[d])
             c=s.icr[d]
-            sz,fl=s.fonts.get(s.font,(12,0)); s.face(c,sz,fl); return c
+            s.face(c,*s.fonts.get(s.font,(12,0))); return c
         return s._cr
     @cr.setter
     def cr(s,v): s._cr=v; s.icr={}
@@ -190,12 +194,14 @@ class Sim:
         s.src(); s.cr.new_path(); s.cr.arc(x+.5,y+.5,r+.5,0,6.2832); s.cr.fill() if f else (s.cr.set_line_width(1),s.cr.stroke())
     def g_line(s,a,b,c,d,aa=1): s.src(); s.cr.set_line_width(1); s.cr.move_to(a+.5,b+.5); s.cr.line_to(c+.5,d+.5); s.cr.stroke()
     def g_setfont(s,i,n=None,sz=0,fl=0):
-        if n: s.fonts[i]=(sz,fl)
-        s.font=i; sz,fl=s.fonts[i]
+        if n: s.fonts[i]=(sz,fl,n)
+        s.font=i
         if s.cr is None: s.surf=cairo.ImageSurface(cairo.FORMAT_RGB24,9,9); s.cr=cairo.Context(s.surf)
-        s.face(s.cr,sz,fl)
-    def face(s,c,sz,fl):                                                                        # gfx is given the height of a line, not of the letters
+        s.face(s.cr,*s.fonts[i])
+    def face(s,c,sz,fl,n=None):                                                                        # gfx is given the height of a line, not of the letters
         f,k=('Liberation Sans',1.17) if s.system.startswith(('mac','OSX')) else ('Open Sans',1.36) if s.system.startswith('Win') else ('Inter',1.21)
+        base=(n or '').replace(' Bold','')
+        if base in s.faces: f,k,fl=base,s.faces[base],fl or base!=n
         c.select_font_face(f,0,1 if fl else 0); c.set_font_size(sz/k)
     def g_measurestr(s,t):
         e=s.cr.text_extents(t); return int(e[4]),int(s.fonts[s.font][0])

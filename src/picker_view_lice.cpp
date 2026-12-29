@@ -484,25 +484,33 @@ static str keyOf(const Item &p, double crop) { char b[64]; snprintf(b, sizeof(b)
 // ------------------------------------------------------------------ fonts
 struct Font { LICE_CachedFont f; HFONT h = 0; };
 static std::map<int, std::unique_ptr<Font>> g_fonts;            // key: pixel height * 2 + bold
+static str g_face;                                              // chosen in Settings, or "" for the usual one
+static HFONT makeFont(const str &face, int height, int weight)
+{
+#ifdef _WIN32
+  wchar_t w[LF_FACESIZE] = L"Segoe UI";
+  if (!face.empty() && !MultiByteToWideChar(CP_UTF8, 0, face.c_str(), -1, w, LF_FACESIZE)) wcscpy(w, L"Segoe UI");
+  return CreateFontW(height, 0, 0, 0, weight, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH, w);
+#else
+  return CreateFont(height, 0, 0, 0, weight, 0, 0, 0, 0, 0, 0, 0, 0, face.empty() ? "Arial" : face.c_str());
+#endif
+}
 static Font &font(double size, bool bold)
 {
   const int px = std::max(6, (int)(size + .5));
   std::unique_ptr<Font> &f = g_fonts[px * 2 + bold];
   if (!f) {
     f.reset(new Font);
-#ifdef _WIN32
-    f->h = CreateFont(-px, 0, 0, 0, bold ? 600 : 400, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH, "Segoe UI");
-#else
-    f->h = CreateFont(-px, 0, 0, 0, bold ? 600 : 400, 0, 0, 0, 0, 0, 0, 0, 0, "Arial");
-#endif
+    f->h = makeFont(g_face, -px, bold ? 600 : 400);
     f->f.SetFromHFont(f->h, LICE_FONT_FLAG_OWNS_HFONT);
     f->f.SetBkMode(TRANSPARENT);
   }
   return *f;
 }
+static std::map<str, int> g_widths;
 static int widthOf(const str &s, double size, bool bold)
 {
-  static std::map<str, int> cache;
+  auto &cache = g_widths;
   char k[32]; snprintf(k, sizeof(k), "%d|", (int)(size + .5) * 2 + bold);
   auto i = cache.find(k + s); if (i != cache.end()) return i->second;
   if (cache.size() > 6000) cache.clear();
@@ -811,9 +819,10 @@ static void step(int dx, int dy)
 
 // ------------------------------------------------------------------ drawing
 // White text as a picture, with its shadow. Laying out letters is slow, drawing the picture again is not.
+static std::map<str, PicP> g_texts;
 static PicP textPic(const str &s, double size, bool bold, bool shadow)
 {
-  static std::map<str, PicP> cache; static double scale;
+  auto &cache = g_texts; static double scale;
   if (scale != S || cache.size() > 1500) { cache.clear(); scale = S; }
   char k[32]; snprintf(k, sizeof(k), "%d|", (int)(size + .5) * 4 + bold * 2 + shadow);
   PicP &o = cache[k + s]; if (o) return o;
@@ -1225,6 +1234,7 @@ bool PPViewOpen(const char *file)
   std::unique_ptr<View> n(new View);
   if (!g_main || !readData(file, n->data)) return false;
   setScale();
+  const str face = n->data.text("font"); if (face != g_face) { g_face = face; g_fonts.clear(); g_widths.clear(); g_texts.clear(); }
   g_events.clear(); g_v = std::move(n); View &v = *g_v;
   RECT r; GetClientRect(g_main, &r); v.W = std::max(320, (int)(r.right - r.left)); v.H = std::max(240, (int)abs((int)(r.bottom - r.top)));
   POINT p = { 0, 0 }; ClientToScreen(g_main, &p); r.left = p.x; r.top = p.y; r.right = p.x + v.W; r.bottom = p.y + v.H;
@@ -1265,6 +1275,56 @@ bool PPViewRefresh(const char *file)
   if (v.filter == "hidden" && !any) v.filter = "all";
   if (v.filter != "all" && v.filter != "fav" && v.filter != "recent" && v.filter != "hidden" && !has(d.inst, v.filter) && !has(d.fx, v.filter)) v.filter = "all";      // the category is gone
   layoutAll(true, true); return true;
+}
+// The families of the system
+#ifdef _WIN32
+static int CALLBACK eachFont(const LOGFONTW *f, const TEXTMETRICW *, DWORD type, LPARAM to)
+{
+  char n[256];                                                  // no names for vertical writing, no bitmap fonts, no symbols
+  if (f->lfFaceName[0] && f->lfFaceName[0] != '@' && !(type & RASTER_FONTTYPE) && f->lfCharSet != SYMBOL_CHARSET && f->lfCharSet != OEM_CHARSET &&
+      WideCharToMultiByte(CP_UTF8, 0, f->lfFaceName, -1, n, sizeof(n), NULL, NULL)) (*(std::map<str, str> *)to)[lower(n)] = n;
+  return 1;
+}
+static void families(std::map<str, str> &to)
+{
+  HDC dc = GetDC(NULL); LOGFONTW f = { 0 }; f.lfCharSet = DEFAULT_CHARSET;
+  EnumFontFamiliesExW(dc, &f, (FONTENUMPROCW)eachFont, (LPARAM)&to, 0); ReleaseDC(NULL, dc);
+}
+#else
+static void families(std::map<str, str> &to)                    // fontconfig, which REAPER uses as well
+{
+  void *lib = dlopen("libfontconfig.so.1", RTLD_LAZY); if (!lib) return;
+  struct Set { int n, room; void **fonts; };
+  void *(*parse)(const char *), *(*wanted)(const char *, ...); Set *(*list)(void *, void *, void *); int (*get)(void *, const char *, int, char **); void (*freeSet)(Set *);
+  *(void **)&parse = dlsym(lib, "FcNameParse"); *(void **)&wanted = dlsym(lib, "FcObjectSetBuild"); *(void **)&list = dlsym(lib, "FcFontList");
+  *(void **)&get = dlsym(lib, "FcPatternGetString"); *(void **)&freeSet = dlsym(lib, "FcFontSetDestroy");
+  if (!parse || !wanted || !list || !get || !freeSet) return;
+  Set *s = list(NULL, parse(":lang=en:scalable=True"), wanted("family", (char *)NULL)); if (!s) return;
+  for (int i = 0; i < s->n; i++) { char *n = NULL; if (!get(s->fonts[i], "family", 0, &n) && n && *n && *n != '.') to[lower(n)] = n; }
+  freeSet(s);
+}
+#endif
+const char *PPFonts(const char *family)
+{
+  static str out; out.clear();
+  static std::map<str, str> all; if (!family || !*family || all.empty()) { all.clear(); families(all); }
+  if (!family || !*family) { for (auto &f : all) out += (out.empty() ? "" : "\n") + f.second; return out.c_str(); }
+  auto f = all.find(lower(family)); if (f == all.end()) return "";
+  HFONT h = makeFont(f->second, -200, 400); if (!h) return "";
+#ifdef _WIN32
+  HDC dc = CreateCompatibleDC(NULL);
+#else
+  HDC dc = SWELL_CreateMemContext(NULL, 8, 8);
+#endif
+  HGDIOBJ old = SelectObject(dc, h); TEXTMETRIC m = { 0 }; GetTextMetrics(dc, &m); SelectObject(dc, old);
+#ifdef _WIN32
+  DeleteDC(dc);
+#else
+  SWELL_DeleteGfxContext(dc);
+#endif
+  DeleteObject(h);
+  char t[64]; snprintf(t, sizeof(t), "%.3f\t", m.tmHeight > 0 ? m.tmHeight / 200. : 1.2);
+  return (out = t + f->second + "\t" + f->second).c_str();
 }
 const char *PPViewEvent() { static str s; if (g_events.empty()) return ""; s = g_events.front(); g_events.pop_front(); return s.c_str(); }
 void PPViewSay(const char *t) { if (g_v) say(t, 2.2); }

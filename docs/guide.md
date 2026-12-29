@@ -13,6 +13,7 @@ On macOS allow REAPER in System Settings → Privacy & Security → Screen Recor
 - **No track selected**: nothing happens, or the plugin gets a new track. Settings → Picker → Action if no track selected, separate for FX and instruments
 - **Right-click**: favorite, put it into one or more categories, update the preview or choose a picture of your own (PNG, JPG), hide
 - Pinch, or Ctrl+wheel on Windows and Linux, changes the thumbnail size
+- **Font**: Settings → Picker → Appearance → Font → Choose lists the fonts of your system. Default goes back to the usual one
 - The **Picker** button next to Add and Remove in an FX window adds to that chain
 - A button in a REAPER toolbar: right-click the toolbar → Customize toolbar, add "Plugin Picker: Open", then Change icon → toolbar_plugin_picker
 - Or let REAPER's own **Add** button open the picker: Settings → Plugin Picker in FX windows → Replace Add. Option+click (Alt or Ctrl on Windows and Linux) still opens REAPER's browser

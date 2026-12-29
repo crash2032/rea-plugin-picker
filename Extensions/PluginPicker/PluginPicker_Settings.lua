@@ -5,7 +5,7 @@ local C = dofile(dir .. "core.lua")
 local U, r, cfg = C.ui(), reaper, C.cfg
 local T = U.T
 if r.set_action_options then r.set_action_options(1) end
-local PIC, LOGO, ICONS, PAGE = 1, 2, 3, 10
+local PIC, LOGO, ICONS, PAGE, FONTS = 1, 2, 3, 10, 14
 local list, info, sample, cats, icats, stale
 
 local function reload()
@@ -42,7 +42,7 @@ local quit
 local function leave(script) quit = script end
 
 ---------------------------------------------------------------- pages
-local page = {}
+local page, fonts = {}, nil                         -- fonts: the list to choose from is open
 function page.plugins(x, y, w)
   local rows = { { label = "VST3", toggle = "vst3", after = reload }, { label = "CLAP", toggle = "clap", after = reload } }
   if C.os == "mac" then rows[#rows+1] = { label = "Audio Units", toggle = "au", after = reload } end
@@ -70,7 +70,10 @@ function page.picker(x, y, w)
     { label = "FX", choice = "notrack", names = act, after = function() C.set("notrackinst", cfg.notrackinst) end },      -- from now on two settings
     { label = "Instrument", choice = "notrackinst", names = act },
   })
+  local can = r.PluginPicker_Fonts ~= nil
   y = U.group(x, y, w, "Appearance", {
+    { label = "Font", sub = not can and "Restart REAPER to choose one: the update is not complete before" or C.font() == "" and "Default" or C.font(), button = "Choose…", off = not can,
+      fn = function() fonts = { query = "" } end },
     { label = "Thumbnail size", slider = "thumb", lo = 60, hi = 220, fmt = function(v) return v .. " px" end },
     { label = "Editor dimming", slider = "dim", lo = 30, hi = 95, fmt = function(v) return v .. "%" end },
     { label = "Plugin names under the thumbnails", toggle = "names" },
@@ -182,6 +185,67 @@ function page.deck(x, y, w)
   }, "Needs the Stream Deck app 7.1 or newer.")
 end
 
+-- The fonts of the system, in place of the page Picker
+local function use(name)
+  if name == C.font() then return end
+  C.set_font(name); U.use_font(name)
+end
+local function font_page(x, y, w, h)
+  local f = fonts
+  if not f.all then
+    f.all = { "" }
+    for n in r.PluginPicker_Fonts(""):gmatch("[^\n]+") do f.all[#f.all+1] = n end
+  end
+  if f.query ~= f.was then
+    f.was, f.list = f.query, {}
+    for i, n in ipairs(f.all) do
+      if C.lower(n == "" and "Default" or n):find(C.lower(f.query), 1, true) then f.list[#f.list+1] = { name = n, i = i } end
+    end
+    U.pos[FONTS] = 0
+    if f.query == "" then f.show = true end        -- begin at the font in use
+  end
+  local l, now, RH = f.list, C.font(), T.listrow + 4
+  local bw = U.button_w("Done")
+  local q = U.search(f.query, x, y, w - bw - 10, true, "Search " .. #f.all - 1 .. " fonts")
+  if q ~= f.query then f.query = q end
+  if U.button("Done", x + w - bw, y + (C.os == "mac" and 1 or 0), bw, true) then fonts = nil end
+  local top = y + T.btnh + 14
+  local ph = h - top - 18
+  U.color(T.card); U.rrect(x, top, w, ph, T.radius)
+  if f.show then
+    f.show = nil
+    for k, e in ipairs(l) do if e.name == now then U.pos[FONTS] = math.max(0, (k - 1) * RH - ph / 2) end end
+  end
+  U.start(FONTS, x + 3, top + 7, w - 6, ph - 14, T.card)
+  local p, half = U.pos[FONTS] or 0, math.floor((w - 30) * .5)
+  for k = math.max(1, math.floor(p / RH)), math.min(#l, math.ceil((p + ph) / RH) + 1) do
+    local e, ry = l[k], (k - 1) * RH
+    local on, over = e.name == now, U.over(0, ry, w - 20, RH)
+    if on or over then U.color(on and T.accent or T.line); U.rrect(4, ry, half, RH, T.pick) end
+    U.text(U.BODY, e.name == "" and "Default" or e.name, 13, ry, half - 14, RH, 4, on and T.on or T.text)
+    if e.name ~= "" then U.sample(e.i, e.name, "Compressor 1176", half + 10, ry, w - half - 40, RH, T.card) end
+    if U.pressed(0, ry, w - 20, RH) then f.pick = e.name end
+  end
+  U.stop(#l * RH)
+  if #l == 0 then U.text(U.BODY, "No font matches the search.", x, top, w, ph, 5, T.dim) end
+  if f.pick then use(f.pick); f.pick = nil end
+end
+local function font_key(k)                          -- true: the key was for the list
+  local f = fonts
+  if k == 27 then if f.query ~= "" then f.query = "" else fonts = nil end return end
+  if k == 13 then fonts = nil return end
+  if k == 8 then f.query = f.query:gsub("[%z\1-\127\194-\244][\128-\191]*$", "") return end
+  if (k == 30064 or k == 1685026670) and f.list and #f.list > 0 then      -- up, down
+    local at = k == 30064 and #f.list + 1 or 0
+    for i, e in ipairs(f.list) do if e.name == C.font() then at = i end end
+    at = math.max(1, math.min(#f.list, at + (k == 30064 and -1 or 1)))
+    use(f.list[at].name); U.reveal(FONTS, (at - 1) * (T.listrow + 4), T.listrow + 4, U.H - T.btnh - 64)
+    return
+  end
+  local cp = k >> 24 == 0x75 and k & 0xffffff or k >= 32 and k < 256 and k ~= 127 and k
+  if cp and not U.m.cmd then f.query = f.query .. utf8.char(cp) end
+end
+
 local pages = { { id = "plugins", name = "Plugins", icon = 1 }, { id = "picker", name = "Picker", icon = 2 }, { id = "categories", name = "FX Categories", icon = 3 }, { id = "instruments", name = "Instrument Categories", icon = 6 }, { id = "previews", name = "Previews", icon = 4 } }
 if C.os ~= "linux" then pages[6] = { id = "deck", name = "Stream Deck", icon = 5 } end
 local now = r.GetExtState("PluginPicker", "page")
@@ -203,18 +267,23 @@ end
 
 local content = 0
 local function loop()
-  if not U.frame() or U.key == 27 then
+  if not U.frame() or U.key == 27 and not fonts then
     if stale then C.write_view(C.load_list(), "") end
     return
   end
+  if fonts and U.key > 0 then font_key(math.floor(U.key)) end
   local new = U.sidebar(pages, now, SIDE, ICONS)
+  if U.clicked(0, 0, SIDE, U.H - 120) then fonts = nil end      -- a click on Picker goes back to it
   if new ~= now then now = new; U.pos[PAGE] = 0; content = 0 end
   credit(C.os == "mac" and 20 or 14, U.H - (C.os == "mac" and 104 or 96))
   local x, w = SIDE + 2, U.W - SIDE - 4
-  U.start(PAGE, x, 0, w, U.H)
   local pad = 18
-  content = page[now](pad, 18, w - 2 * pad)
-  U.stop(content)
+  if fonts then font_page(x + pad, 18, w - 2 * pad, U.H)
+  else
+    U.start(PAGE, x, 0, w, U.H)
+    content = page[now](pad, 18, w - 2 * pad)
+    U.stop(content)
+  end
   U.done()
   if quit then
     if stale then C.write_view(C.load_list(), "") end

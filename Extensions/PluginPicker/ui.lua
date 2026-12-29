@@ -52,6 +52,18 @@ function U.move(x, y)
   gfx.init("", o.w, o.h, 0, x, y)
 end
 local fitc, wrapc = {}, {}
+-- The font chosen in Settings. bold: the name of its bold face, where a flag is not enough (macOS)
+local usual, bold = { T.font, T.cell }, nil
+local lw
+function U.use_font(family)
+  T.font, T.cell, bold = usual[1], usual[2], nil
+  if family ~= "" and r.PluginPicker_Fonts then
+    local h, face, heavy = r.PluginPicker_Fonts(family):match("^([%d.]+)\t([^\t]+)\t([^\t]+)$")
+    if h then T.font, T.cell, bold = face, math.max(1, math.min(3, tonumber(h))), MAC and heavy or nil end      -- else: it is not there any more
+  end
+  lw = nil                                         -- set up again with the next picture
+end
+U.use_font(C.font())
 local function setup()
   U.S = (gfx.ext_retina and gfx.ext_retina > 1) and gfx.ext_retina or 1
   -- macOS counts windows in points. Windows and Linux count pixels, so the window has to grow with the display scale
@@ -65,7 +77,9 @@ local function setup()
     end
     o.done = true
   end
-  local function f(i, sz, bold) gfx.setfont(i, T.font, math.floor(sz * T.cell * U.S + .5), bold and string.byte("b") or 0) end
+  local function f(i, sz, heavy)
+    gfx.setfont(i, heavy and bold or T.font, math.floor(sz * T.cell * U.S + .5), heavy and not bold and string.byte("b") or 0)
+  end
   f(BODY, T.body); f(BOLD, T.body, true); f(SMALL, T.small); f(TITLE, T.title, true); f(BIG, T.big, true)
   fitc, wrapc = {}, {}
 end
@@ -73,7 +87,7 @@ end
 ---------------------------------------------------------------- mouse and keyboard
 local m = { x = 0, y = 0, px = -1, py = -1 }
 U.m = m
-local was, rwas, lw, last
+local was, rwas, last
 -- Call first in every cycle. Returns false when the window is gone.
 function U.frame()
   U.key = gfx.getchar()
@@ -392,6 +406,28 @@ function U.search(s, x, y, w, focus, hint)
     if U.clicked(cx - 9, cy - 9, 18, 18) then s = "" end
   end
   return s, h
+end
+
+-- A line of text in a font of its own, kept as a picture. bg: the colour behind it
+local samples, SAMPLE, KEEP = {}, 100, 64
+function U.sample(i, family, s, x, y, w, h, bg)
+  local id = SAMPLE + i % KEEP
+  local W, H = px(w), px(h)
+  local key = family .. "|" .. W .. "|" .. H
+  if samples[id] ~= key then
+    samples[id] = key
+    local dest = gfx.dest
+    gfx.setimgdim(id, 0, 0); gfx.setimgdim(id, W, H)
+    gfx.dest = id
+    color(bg); gfx.rect(0, 0, W, H, 1)
+    color(T.text)
+    gfx.setfont(6, family, math.floor(T.body * 1.3 * U.S + .5))
+    gfx.x, gfx.y = 0, 0
+    gfx.drawstr(s, 6, W, H)
+    gfx.dest = dest
+  end
+  gfx.set(1, 1, 1, 1, 2)
+  gfx.blit(id, 1, 0, 0, 0, W, H, X(x), Y(y), W, H)
 end
 
 ---------------------------------------------------------------- groups of settings
