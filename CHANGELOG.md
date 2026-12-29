@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.8.1
+
+- Tidier Settings: only the settings themselves, explanations show when the mouse rests on one. What opens and closes the picker is in one place, Manage is above the long lists, Previews begins with Capture
+
 ## 1.8.0
 
 - With "Categories for instruments" on, the picker shows them in place of Instruments. Instruments without a category are under Other, Settings → Instrument Categories → Only selected can hide it

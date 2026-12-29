@@ -11,23 +11,23 @@ local list, info, sample, cats, icats, stale, shown
 local function reload()
   list = C.load_list()
   stale, shown = nil, nil
-  info = { all = #list, has = 0, failed = 0 }
+  info = { all = #list, has = 0, failed = 0, files = #C.previews() > 0 }
   sample = nil
-  local n, k = {}, {}                        -- plugins per category: effects and folders, instruments
+  local n, k = {}, {}                        -- the categories: of effects and folders, of instruments
   for _, p in ipairs(list) do
     if p.has then info.has = info.has + 1; if not sample and p.mem.w then sample = p end end
     if p.mem.status == "failed" or p.mem.status == "crashed" then info.failed = info.failed + 1 end
-    if p.mem.hidden ~= 1 then 
+    if p.mem.hidden ~= 1 then
       for _, c in ipairs(p.cats) do
         local t = C.of_inst(p, c) and k or n
-        if c ~= C.INST then t[c] = (t[c] or 0) + 1 end
+        if c ~= C.INST then t[c] = true end
       end
     end
   end
   local function sorted(n, off)
     local t = {}
-    for c in pairs(off) do n[c] = n[c] or 0 end
-    for c, i in pairs(n) do t[#t+1] = { name = c, n = i } end
+    for c in pairs(off) do n[c] = true end
+    for c in pairs(n) do t[#t+1] = { name = c } end
     table.sort(t, function(a, b) return C.before(a.name, b.name) end)
     return t
   end
@@ -45,42 +45,21 @@ local function leave(script) quit = script end
 local page, fonts = {}, nil                         -- fonts: the list to choose from is open
 function page.plugins(x, y, w)
   local function keep(k) return function() C.set(k, cfg[k]); reload() end end      -- from now on two settings
+  local once = "A plugin installed in several formats appears once, in the first one that is on"
   local rows = { { label = "VST3", toggle = "vst3", after = keep("vst3i") }, { label = "VST3i", toggle = "vst3i", after = reload }, { label = "CLAP", toggle = "clap", after = reload } }
   if C.os == "mac" then rows[#rows+1] = { label = "Audio Units", toggle = "au", after = reload } end
   rows[#rows+1] = { label = "VST2", toggle = "vst2", after = keep("vst2i") }
   rows[#rows+1] = { label = "VSTi", toggle = "vst2i", after = reload }
   rows[#rows+1] = { label = "JSFX", toggle = "js", after = reload }
-  y = U.group(x, y, w, "Formats", rows, "VST3i and VSTi are instruments, CLAP " .. (C.os == "mac" and "and Audio Units have" or "has") .. " both. A plugin installed in several formats is shown once, in the first of these that is on.")
+  for _, e in ipairs(rows) do e.tip = once end
+  y = U.group(x, y, w, "Formats", rows)
   return U.group(x, y, w, nil, {
-    { label = "Built-in plugins", sub = "The ones that come with the system and with REAPER", toggle = "stock", after = reload },
-    { label = "Hide mono versions", sub = "When there is a stereo version of the same plugin", toggle = "mono", after = reload },
-    { label = "Plugins found", value = tostring(info.all) },
+    { label = "Built-in plugins", tip = "The ones that come with REAPER and the system", toggle = "stock", after = reload },
+    { label = "Hide mono versions", tip = "Only when there is a stereo version of the plugin", toggle = "mono", after = reload },
   })
 end
 
 function page.picker(x, y, w)
-  y = U.group(x, y, w, "Adding a plugin", {
-    { label = "Close the picker after adding", toggle = "closeadd" },
-    { label = "Open the plugin window after adding", toggle = "openfx" },
-    { label = "Track input for instruments", choice = "midiin", names = { "Leave as it is", "All MIDI inputs", "All MIDI inputs, armed", "All MIDI inputs, armed when selected" },
-      sub = cfg.midiin > 0 and "For the first instrument on a track. A MIDI input you chose stays" or nil },
-    { label = "Picker in FX windows", choice = "fxbutton", names = { "Off", "Add Picker Button", "Replace Add" },
-      sub = cfg.fxbutton == 2 and (C.os == "mac" and "Option" or C.os == "win" and "Alt" or "Ctrl") .. "+click Add for REAPER's own browser" or nil },
-  })
-  local act = { "Do nothing", "Add a new track" }
-  y = U.group(x, y, w, "Action if no track selected", {
-    { label = "FX", choice = "notrack", names = act, after = function() C.set("notrackinst", cfg.notrackinst) end },      -- from now on two settings
-    { label = "Instrument", choice = "notrackinst", names = act },
-  })
-  local can = r.PluginPicker_Fonts ~= nil
-  y = U.group(x, y, w, "Appearance", {
-    { label = "Font", sub = not can and "Restart REAPER to choose one: the update is not complete before" or C.font() == "" and "Default" or C.font(), button = "Choose…", off = not can,
-      fn = function() fonts = { query = "" } end },
-    { label = "Thumbnail size", slider = "thumb", lo = 60, hi = 220, fmt = function(v) return v .. " px" end },
-    { label = "Editor dimming", slider = "dim", lo = 30, hi = 95, fmt = function(v) return v .. "%" end },
-    { label = "Plugin names under the thumbnails", toggle = "names" },
-    { label = "Close when clicking outside the picker", toggle = "blur" },
-  })
   -- the category it opens with. One that is gone or switched off gives way to All, or to the first one that is there
   if not shown then
     shown = { keys = { "fav", "recent" }, names = { "Favorites", "Recent" } }
@@ -91,21 +70,39 @@ function page.picker(x, y, w)
   end
   local home, first = nil, 1
   for i, k in ipairs(shown.keys) do if k == C.home() then home = i end; if k == shown.first then first = i end end
-  y = U.group(x, y, w, "Categories", {
-    { label = "Show All", sub = "The category with every plugin. Without it, search still finds them all", toggle = "showall", after = changed },
-    { label = "Open with", sub = "Esc goes back to it", choice = { get = function() return (home or first) - 1 end, set = function(i) C.set_home(shown.keys[i + 1]) end }, names = shown.names, after = changed },
-  }, (C.home() == "fav" or C.home() == "recent") and "While there are none, the picker opens with " .. (shown.first == "all" and "All" or shown.first) .. "." or nil)
-  return U.group(x, y, w, nil, {
-    { label = "Open picker", sub = "For a shortcut: Actions → Show action list → Plugin Picker: Open", button = "Open", fn = function() leave("PluginPicker.lua") end },
+  y = U.group(x, y, w, "Opening and closing", {
+    { label = "Open with", tip = "Esc goes back to this category", choice = { get = function() return (home or first) - 1 end, set = function(i) C.set_home(shown.keys[i + 1]) end }, names = shown.names, after = changed },
+    { label = "Show All", tip = "The category with every plugin. Search finds them all either way", toggle = "showall", after = changed },
+    { label = "Close after adding a plugin", toggle = "closeadd" },
+    { label = "Close on a click outside", toggle = "blur" },
+  })
+  y = U.group(x, y, w, "Adding a plugin", {
+    { label = "Open the plugin window", toggle = "openfx" },
+    { label = "Track input for instruments", tip = "For the first instrument on a track. A MIDI input you chose stays", choice = "midiin", names = { "Leave as it is", "All MIDI inputs", "All MIDI inputs, armed", "All MIDI inputs, armed when selected" } },
+    { label = "Picker in FX windows", choice = "fxbutton", names = { "Off", "Add Picker Button", "Replace Add" },
+      tip = cfg.fxbutton == 2 and (C.os == "mac" and "Option" or C.os == "win" and "Alt" or "Ctrl") .. "+click Add for REAPER's own browser" or nil },
+  })
+  local act = { "Do nothing", "Add a new track" }
+  y = U.group(x, y, w, "Action if no track selected", {
+    { label = "FX", choice = "notrack", names = act, after = function() C.set("notrackinst", cfg.notrackinst) end },      -- from now on two settings
+    { label = "Instrument", choice = "notrackinst", names = act },
+  })
+  local can = r.PluginPicker_Fonts ~= nil
+  return U.group(x, y, w, "Appearance", {
+    { label = "Font", sub = not can and "Restart REAPER to finish the update" or C.font() == "" and "Default" or C.font(), button = "Choose…", off = not can,
+      fn = function() fonts = { query = "" } end },
+    { label = "Preview size", slider = "thumb", lo = 60, hi = 220, fmt = function(v) return v .. " px" end },
+    { label = "Editor dimming", slider = "dim", lo = 30, hi = 95, fmt = function(v) return v .. "%" end },
+    { label = "Names under previews", toggle = "names" },
   })
 end
 
 -- One switch for every category in l. inst: they are those of instruments
-local function switches(x, y, w, l, inst, foot)
+local function switches(x, y, w, l, inst)
   local off, rows, any, every = C.hidden_cats(inst), {}, false, true
   for _, c in ipairs(l) do
     if off[c.name] then any = true else every = false end
-    rows[#rows+1] = { label = c.name .. "   " .. c.n, toggle = { get = function() return off[c.name] and 0 or 1 end,
+    rows[#rows+1] = { label = c.name, toggle = { get = function() return off[c.name] and 0 or 1 end,
       set = function(v) off[c.name] = v == 0 or nil; C.set_hidden_cats(off, inst); changed() end } }
   end
   table.insert(rows, 1, { h = T.btnh + 14, draw = function(bx, by, bw)
@@ -116,48 +113,67 @@ local function switches(x, y, w, l, inst, foot)
       C.set_hidden_cats(off, inst); changed()
     end
   end })
-  return U.group(x, y, w, nil, rows, foot)
+  return U.group(x, y, w, nil, rows)
+end
+
+-- The window that changes REAPER's own categories
+local function manage(x, y, w, id)
+  return U.group(x, y, w, nil, {
+    { label = "REAPER's own categories", tip = "Changes the FX browser of REAPER too", button = "Manage…",
+      fn = function() r.SetExtState("PluginPicker", "page", id, false); leave("PluginPicker_Categories.lua") end },
+  })
 end
 
 function page.categories(x, y, w)
   local rows = {
-    { label = "Show", sub = "All always shows every plugin", choice = "catmode", names = { "All categories", "Only selected" }, after = changed },
-    { label = "Include User Folders", sub = "The folders you made in REAPER's FX browser, smart folders too", toggle = "folders", after = sources },
+    { label = "Show", choice = "catmode", names = { "All categories", "Only selected" }, after = changed },
+    { label = "Include User Folders", tip = "Your folders in REAPER's FX browser, smart folders too", toggle = "folders", after = sources },
   }
-  if cfg.folders == 1 then
-    rows[3] = { label = "Include REAPER categories", sub = "Off: only your folders. Plugins outside of them are under Other", toggle = "native", after = sources }
-  end
-  rows[#rows+1] = { label = "Button for folders in the picker", sub = "Bottom right: switches between your folders and REAPER's categories. It is there when you have folders", toggle = "switch", after = changed }
-  y = U.group(x, y, w, "Categories in the picker", rows, cfg.folders == 1 and "Plugins you put into a folder yourself are shown even when their format or Built-in plugins is off." or nil)
-  if cfg.catmode == 1 then
-    y = switches(x, y, w, cats, false, (cfg.instcats == 0 and "Instruments is always there when you have any. " or "") .. "A new category or folder in REAPER is shown until you switch it off.")
-  end
-  return U.group(x, y, w, "Categories of REAPER", {
-    { label = "Manage categories", sub = "Choose which plugins are in which category. Applies to all of REAPER, its FX browser too.", button = "Manage…",
-      fn = function() r.SetExtState("PluginPicker", "page", "categories", false); leave("PluginPicker_Categories.lua") end },
-  })
+  if cfg.folders == 1 then rows[3] = { label = "Include REAPER Categories", tip = "Without them, plugins outside of your folders are under Other", toggle = "native", after = sources } end
+  rows[#rows+1] = { label = "Show Folders button", tip = "At the bottom right of the picker, when you have folders", toggle = "switch", after = changed }
+  y = U.group(x, y, w, nil, rows)
+  y = manage(x, y, w, "categories")
+  if cfg.catmode == 1 then y = switches(x, y, w, cats, false) end
+  return y
 end
 
 function page.instruments(x, y, w)
-  local rows = {
-    { label = "Categories for instruments", sub = "Synths, samplers, drums and so on in place of Instruments", toggle = "instcats", after = sources },
-  }
-  if cfg.instcats == 0 then return U.group(x, y, w, "Instruments in the picker", rows) end
-  local only = cfg.folders == 1 and cfg.native == 0
+  local rows = { { label = "Categories for instruments", tip = "Synths, samplers, drums and so on in place of Instruments", toggle = "instcats", after = sources } }
+  if cfg.instcats == 0 then return U.group(x, y, w, nil, rows) end
   rows[2] = { label = "Show", choice = "instmode", names = { "All categories", "Only selected" }, after = changed }
-  y = U.group(x, y, w, "Instruments in the picker", rows, only and "The picker shows your folders at the moment, so REAPER's categories are not there. Settings → FX Categories → Include REAPER categories brings them back."
-    or #icats == 0 and "REAPER has no categories for your instruments yet. Manage makes them." or nil)
-  if cfg.instmode == 1 and #icats > 0 then y = switches(x, y, w, icats, true, "A new category in REAPER is shown until you switch it off.") end
-  return U.group(x, y, w, "Categories of REAPER", {
-    { label = "Manage instruments", sub = "Choose which instruments are in which category. Applies to all of REAPER, its FX browser too.", button = "Manage…",
-      fn = function() r.SetExtState("PluginPicker", "page", "instruments", false); leave("PluginPicker_Categories.lua") end },
-  })
+  y = U.group(x, y, w, nil, rows, cfg.folders == 1 and cfg.native == 0 and "Not in the picker now: Include REAPER Categories is off in FX Categories."
+    or #icats == 0 and "Your instruments have no categories yet. Make them in Manage." or nil)
+  y = manage(x, y, w, "instruments")
+  if cfg.instmode == 1 and #icats > 0 then y = switches(x, y, w, icats, true) end
+  return y
 end
 
 function page.previews(x, y, w)
-  y = U.group(x, y, w, "Previews", {
-    { h = 210, draw = function(px, py, pw, ph)
-      if not sample then U.text(U.BODY, "A sample appears here after the first capture", px + 20, py, pw - 40, ph, 5, T.dim) return end
+  local missing = info.all - info.has
+  local rows = { { label = "Missing previews", sub = ("%d of %d captured"):format(info.has, info.all), button = "Capture…", primary = missing > info.failed, off = missing <= info.failed,
+    fn = function() leave("PluginPicker_Scan.lua") end } }
+  if info.failed > 0 then
+    rows[#rows+1] = { label = "Skipped plugins", sub = info.failed .. " could not be captured", button = "Retry…", fn = function()
+      for _, e in pairs(C.db) do if e.status == "failed" or e.status == "crashed" then e.status = nil end end
+      C.save_db(); leave("PluginPicker_Scan.lua")
+    end }
+  end
+  if info.files then
+    rows[#rows+1] = { label = "All previews", button = "Delete…", fn = function()
+      local files, bytes = C.previews()
+      if r.ShowMessageBox(("Delete all previews? %d files, %.0f MB.\n\nFavorites, categories and hidden plugins stay. Capture takes the pictures again."):format(#files, bytes / 1048576), "Plugin Picker", 4) ~= 6 then return end
+      C.clear_previews(); reload(); C.write_view(list, "")
+    end, before = "Recapture…", before_fn = function() r.SetExtState("PluginPicker", "scan_all", "1", false); leave("PluginPicker_Scan.lua") end }
+  end
+  y = U.group(x, y, w, nil, rows)
+  rows = {
+    { label = "Crop from the top", tip = "Hides REAPER's window frame", slider = "crop", lo = 0, hi = 120, fmt = function(v) return v .. " px" end },
+    { label = "Delay before capture", slider = "delay", lo = 5, hi = 60, fmt = function(v) return ("%.1f s"):format(v / 10) end },
+    { label = "Capture when a plugin is added", tip = "Only if it has no preview yet", toggle = "autocap" },
+    { label = "Load previews when REAPER starts", toggle = "resident" },
+  }
+  if sample then                                    -- shows what the crop leaves
+    table.insert(rows, 1, { h = 210, draw = function(px, py, pw, ph)
       local iw, ih = gfx.getimgdim(PIC)
       if iw <= 0 then return end
       local cut = math.min(cfg.crop * iw / sample.mem.w, ih * .5)
@@ -165,26 +181,8 @@ function page.previews(x, y, w)
       gfx.set(1, 1, 1, 1, 0)
       local s, c = U.S, U.clip
       gfx.blit(PIC, 1, 0, 0, cut, iw, ih - cut, (px + U.ox - c.x + (pw - iw*k)/2) * s, (py + U.oy - c.y + (ph - (ih - cut)*k)/2) * s, iw*k*s, (ih - cut)*k*s)
-    end },
-    { label = "Crop from the top", sub = "Hides the frame REAPER draws around a plugin", slider = "crop", lo = 0, hi = 120, fmt = function(v) return v .. " px" end },
-    { label = "Delay before capture", slider = "delay", lo = 5, hi = 60, fmt = function(v) return ("%.1f s"):format(v / 10) end },
-    { label = "Capture missing previews when a plugin is added", toggle = "autocap" },
-    { label = "Load previews when REAPER starts", toggle = "resident" },
-  })
-  local rows = {
-    { label = "Capture new", sub = ("%d of %d plugins have a preview"):format(info.has, info.all), button = "Capture…", primary = info.has < info.all - info.failed, fn = function() leave("PluginPicker_Scan.lua") end },
-    { label = "Capture all again", button = "Recapture…", fn = function() r.SetExtState("PluginPicker", "scan_all", "1", false); leave("PluginPicker_Scan.lua") end },
-    { label = "Retry skipped plugins", sub = info.failed > 0 and info.failed .. " could not be captured" or nil, button = "Retry…", off = info.failed == 0, fn = function()
-      for _, e in pairs(C.db) do if e.status == "failed" or e.status == "crashed" then e.status = nil end end
-      C.save_db(); leave("PluginPicker_Scan.lua")
-    end },
-    { label = "Delete all previews", button = "Clear…", fn = function()
-      local files, bytes = C.previews()
-      if #files == 0 then r.ShowMessageBox("There are no previews to delete.", "Plugin Picker", 0) return end
-      if r.ShowMessageBox(("Delete all previews? %d files, %.0f MB.\n\nFavorites, categories and hidden plugins stay. Capture takes the pictures again."):format(#files, bytes / 1048576), "Plugin Picker", 4) ~= 6 then return end
-      C.clear_previews(); reload(); C.write_view(list, "")
-    end },
-  }
+    end })
+  end
   return U.group(x, y, w, nil, rows)
 end
 
@@ -195,10 +193,10 @@ function page.deck(x, y, w)
     deck_t = r.time_precise() + 2
     deck = { has = has, button = not has and "Install…" or has == new and "Install again…" or "Update…", old = has and has ~= new }
   end
-  return U.group(x, y, w, "Stream Deck", {
-    { label = "Stream Deck plugin", sub = not deck.has and "Keys that add a plugin or open a category, with the pictures of your plugins" or deck.old and "A new version comes with this Plugin Picker" or "Installed, version " .. deck.has,
+  return U.group(x, y, w, nil, {
+    { label = "Stream Deck plugin", sub = not deck.has and "Add plugins from your keys. Needs the Stream Deck app 7.1 or newer" or deck.old and "A new version is ready" or "Installed, version " .. deck.has,
       button = deck.button, primary = not deck.has or deck.old, fn = function() C.write_view(list, ""); C.deck_install() end },
-  }, "Needs the Stream Deck app 7.1 or newer.")
+  })
 end
 
 -- The fonts of the system, in place of the page Picker
@@ -308,7 +306,7 @@ local function loop()
   end
   r.defer(loop)
 end
-U.open("Plugin Picker: Settings", 760, 640)
+U.open("Plugin Picker: Settings", 760, C.os == "mac" and 664 or 640)
 gfx.loadimg(LOGO, dir .. "logo.png")
 gfx.loadimg(ICONS, dir .. "icons.png")
 reload()

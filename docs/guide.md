@@ -12,20 +12,20 @@ On macOS allow REAPER in System Settings → Privacy & Security → Screen Recor
 - **Instruments** go in front of the effects, and the first one on a track sets its input to all MIDI inputs. A MIDI input you chose stays. Settings → Picker can leave the input alone, arm the track, or have REAPER arm it whenever it is selected
 - **No track selected**: nothing happens, or the plugin gets a new track. Settings → Picker → Action if no track selected, separate for FX and instruments
 - **Right-click**: favorite, put it into one or more categories, update the preview or choose a picture of your own (PNG, JPG), hide
-- Pinch, or Ctrl+wheel on Windows and Linux, changes the thumbnail size
+- Pinch, or Ctrl+wheel on Windows and Linux, changes the preview size
 - **Font**: Settings → Picker → Appearance → Font → Choose lists the fonts of your system. Default goes back to the usual one
 - The **Picker** button next to Add and Remove in an FX window adds to that chain
 - A button in a REAPER toolbar: right-click the toolbar → Customize toolbar, add "Plugin Picker: Open", then Change icon → toolbar_plugin_picker
-- Or let REAPER's own **Add** button open the picker: Settings → Plugin Picker in FX windows → Replace Add. Option+click (Alt or Ctrl on Windows and Linux) still opens REAPER's browser
+- Or let REAPER's own **Add** button open the picker: Settings → Picker → Picker in FX windows → Replace Add. Option+click (Alt or Ctrl on Windows and Linux) still opens REAPER's browser
 
 ## Categories
 
 Categories are the ones REAPER has for your plugins. Instruments share one category until you give them more, see below. Plugins without a category are under Other.
 
-- **Choose what to show**: Settings → FX Categories → Show → Only selected, then switch categories on and off. All still shows every plugin
+- **Choose what to show**: Settings → FX Categories → Show → Only selected, then switch categories on and off. All still shows every plugin. A new category or folder is shown until you switch it off
 - **First category**: Settings → Picker → Open with is the category the picker opens with, and Esc goes back to it. Show All switches off All, search still finds every plugin
 - **Instruments**: Settings → Instrument Categories → Categories for instruments shows synths, samplers, drums and the other categories REAPER has for your instruments in place of Instruments. Instruments without a category are under Other. Choose there which ones to show. **Manage** opens the window below with instruments only
-- **User folders**: Settings → FX Categories → Include User Folders shows the folders of REAPER's FX browser as categories, smart folders too. Turn off Include REAPER categories to have only your folders. **Show Folders** at the bottom right of the picker switches between the two at any time, Settings can hide it. Folders themselves are edited in REAPER's FX browser, FX chains in them are not shown
+- **User folders**: Settings → FX Categories → Include User Folders shows the folders of REAPER's FX browser as categories, smart folders too. Turn off Include REAPER Categories to have only your folders, plugins outside of them are under Other. Plugins you put into a folder yourself are shown even when their format or Built-in plugins is off. **Show Folders** at the bottom right of the picker switches between the two at any time, Settings can hide it. Folders themselves are edited in REAPER's FX browser, FX chains in them are not shown
 - **Manage categories**: Settings → FX Categories → Manage, or Extensions → Plugin Picker → Manage categories. Left the categories, in the middle the plugins of the selected one, right all plugins with a search field
   - Drag plugins from the right into the middle, or onto any category. Drag them out of the middle to remove or move them
   - Hold Cmd (Ctrl on Windows and Linux) or Shift to select several

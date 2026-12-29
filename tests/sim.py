@@ -61,6 +61,7 @@ class Sim:
     def r_defer(s,f): s.deferred=f
     def r_time_precise(s): return s.now
     def r_GetMousePosition(s): return s.mpos
+    def r_TrackCtl_SetToolTip(s,t,x,y,top): s.tooltip=t
     def r_my_getViewport(s,*a): return (0,s.vp[1],s.vp[0],0)
     def r_CountSelectedTracks2(s,p,m): return sum(t['sel'] for t in s.tracks)
     def r_GetSelectedTrack2(s,p,i,m): return [t for t in s.tracks if t['sel']][i]

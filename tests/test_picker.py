@@ -63,14 +63,14 @@ for ev,f in (('settings','Settings'),('scan','Scan')): go(); s.events.append(ev)
 go(); send('retake','HardStop','Clipper',60,'x'); over(); assert s.ext['retake'] and s.ext['view']=='Clipper\n60\nx'; del s.ext['retake']
 go(); assert s.view['opt']['filter']=='Clipper' and s.view['opt']['offset']=='60' and 'view' not in s.ext; s.events.append('close'); over()
 # settings: found by their names in the window
+def tip(q,l): x,y=q.at(l); q.move(x,y); q.step(40); return getattr(q,'tooltip','')      # what shows when the mouse rests there
 def settings(page='plugins'): s.ext['page']=page; s.run('PluginPicker_Settings.lua'); s.step(3); assert 'page' not in s.ext
 settings(); s.hit('CLAP'); assert s.ext['clap']=='1'; s.hit('CLAP'); assert s.ext['clap']=='0'; n=len(s.exec); s.hit('abyss-prod.com'); assert s.exec[n:]==['/usr/bin/open https://abyss-prod.com/'] and s.cursor==32649
 s.hit('Picker'); s.pick('Add a new track'); s.hit('Do nothing',1); assert s.ext['notrackinst']=='1' and 'notrack' not in s.ext,s.ext; s.hit('Do nothing'); assert s.ext['notrack']=='1'; s.ext.pop('notrackinst'); s.ext['notrack']='0'; s.keys=[27]; s.step(2); settings('picker'); s.pick('Add a new track'); s.hit('Do nothing'); assert (s.ext['notrack'],s.ext['notrackinst'])==('1','0'); s.hit('Do nothing'); assert s.ext['notrackinst']=='1'; s.pick('Do nothing'); s.hit('Add a new track',1); s.hit('Add a new track'); assert (s.ext.pop('notrack'),s.ext.pop('notrackinst'))==('0','0'); s.shot('/tmp/notrack.png')
-s.pick('Replace Add'); s.hit('Add Picker Button'); assert s.ext['fxbutton']=='2'; s.step(2); assert any('Option+click Add' in w[0] for w in s.words[-1]); s.pick('Off'); s.hit('Replace Add'); assert s.ext['fxbutton']=='0'; s.pick('Add Picker Button'); s.hit('Off'); assert s.ext['fxbutton']=='1'
+s.pick('Replace Add'); s.hit('Add Picker Button'); assert s.ext['fxbutton']=='2'; s.step(2); assert 'Option+click Add' in tip(s,'Picker in FX windows') and tip(s,'Adding a plugin')==''; s.pick('Off'); s.hit('Replace Add'); assert s.ext['fxbutton']=='0'; s.pick('Add Picker Button'); s.hit('Off'); assert s.ext['fxbutton']=='1'
 x,y=s.at('72%'); s.move(x+30,y); s.step(); s.G.mouse_cap=1; s.step(2); assert 'dim' not in s.ext; s.move(x-60,y); s.step(2); s.G.mouse_cap=0; s.step(2); assert s.ext['dim']=='30',s.ext.get('dim'); s.ext['dim']='72'
-settings('picker'); s.G.mouse_x=1000; s.G.mouse_wheel=-9000; s.hit('Open'); assert s.cmds[-1].endswith('PluginPicker.lua') and s.win is None
 # only selected categories: All keeps every plugin, the file for the overlay and for Stream Deck loses the category
-settings('categories'); s.pick('Only selected'); s.hit('All categories'); assert s.ext['catmode']=='1'; s.step(2); s.hit('Clipper   1'); assert s.ext['cathide']=='Clipper',s.ext; s.keys=[27]; s.step(2)
+settings('categories'); s.pick('Only selected'); s.hit('All categories'); assert s.ext['catmode']=='1'; s.step(2); s.hit('Clipper'); assert s.ext['cathide']=='Clipper',s.ext; s.keys=[27]; s.step(2)
 v=read_view(D+'view.tsv'); assert v['cats']['fx']==['Other'] and v['fx']['HardStop']['cats']=='Clipper' and 'Clipper' in v['cats']['allfx']
 go(); assert s.view['cats']['fx']==['Other'] and 'HardStop' in s.view['fx']; s.events.append('close'); over()
 settings('categories'); s.hit('Select none'); assert s.ext['cathide']=='Clipper|Other'; s.hit('Select all'); assert s.ext['cathide']==''; s.ext['cathide']='Clipper'; s.pick('All categories'); s.hit('Only selected'); s.keys=[27]; s.step(2); assert read_view(D+'view.tsv')['cats']['fx']==['Clipper','Other']
@@ -104,10 +104,10 @@ T=D+'thumbs/'; os.makedirs(T,exist_ok=True); open(T+'notes.txt','w').write('x')
 for n in ('hardstop__raytown_productions','gone__x'): fakeimg(n,T+n+'_s.png',T+n+'.png')
 rows=[l.split('\t') for l in open(D+'plugins.tsv').read().split('\n') if l and not l.startswith('hardstop__')]; rows.append(['hardstop__raytown_productions','Clipper','','1','','7','99','failed','500','300','3']); rows.append(['bad__x','','','','','','','crashed','','',''])
 open(D+'plugins.tsv','w').write('\n'.join('\t'.join(l) for l in rows)+'\n')
-s=Sim(vw=2880,vh=1800); s.system='Other'; s.box=''; wire(s); settings('previews'); s.G.mouse_x=1000; s.G.mouse_wheel=-9000; s.answer=7; s.hit('Clear…'); assert 'Delete all previews? 4' in s.box or '%d files'%len([f for f in os.listdir(T) if f.endswith('.png')]) in s.box,s.box
-assert os.path.exists(T+'hardstop__raytown_productions.png'); s.answer=6; s.hit('Clear…'); assert os.listdir(T)==['notes.txt'],os.listdir(T)
+s=Sim(vw=2880,vh=1800); s.system='Other'; s.box=''; wire(s); settings('previews'); s.G.mouse_x=1000; s.G.mouse_wheel=-9000; s.answer=7; s.hit('Delete…'); assert 'Delete all previews? 4' in s.box or '%d files'%len([f for f in os.listdir(T) if f.endswith('.png')]) in s.box,s.box
+assert os.path.exists(T+'hardstop__raytown_productions.png'); s.answer=6; s.hit('Delete…'); assert os.listdir(T)==['notes.txt'],os.listdir(T)
 db={l.split('\t')[0]:l.split('\t') for l in open(D+'plugins.tsv').read().split('\n')}; assert db['hardstop__raytown_productions'][1:]==['Clipper','','1','','7','99','','','','4','',''],db['hardstop__raytown_productions']; assert db['bad__x'][7]=='crashed'
-v=[l.split('\t') for l in open(D+'view.tsv') if l.startswith('P\thardstop__')][0]; assert v[6]=='0' and v[10]=='1'; s.box=''; s.hit('Clear…'); assert 'no previews' in s.box
+v=[l.split('\t') for l in open(D+'view.tsv') if l.startswith('P\thardstop__')][0]; assert v[6]=='0' and v[10]=='1'; s.step(2); assert not s.sees('Delete…') and not s.sees('Recapture…')
 # a plugin that is slow to draw is looked at again, a window that stays empty is not kept as a picture
 for blank,want in ((3,'ok'),(10**6,'failed')):
     s=Sim(vw=2880,vh=1800); s.system='Win64'; wire(s); s.fx=s.fx[:0]+[('VST3: Slow (M)','slow.vst3')]; left=[blank]; real=s.r_PluginPicker_Capture
@@ -193,14 +193,14 @@ v=cats(folders='1'); f=v['fx']; assert f['Alpha']['cats']=='EQ|My EQs|Dynamics|2
 assert v['cats']['fx']==['2nd','Dynamics','EQ','Moved / here','My EQs','Smart'] and v['cats']['inst']==['Instruments'] and v['cats']['allfx']==['Dynamics','EQ','Other'],v['cats']
 v=cats(native='0'); f=v['fx']; assert f['Alpha']['cats']=='My EQs|dynamics|2nd' and f['Beta']['cats']=='Smart' and f['Delta']['cats']=='Instruments|Moved / here|Smart' and v['cats']['fx']==['2nd','dynamics','Moved / here','My EQs','Smart'],v['cats']
 # settings: the second switch is there only with folders, a folder can be switched off, a category set in the picker stays
-q.ext.update(folders='0',native='1'); q.ext['page']='categories'; q.run('PluginPicker_Settings.lua'); q.step(3); assert not q.sees('Include REAPER categories'); q.hit('Include User Folders'); q.step(2); assert q.ext['folders']=='1'; q.hit('Include REAPER categories'); assert q.ext['native']=='0'; q.shot('/tmp/folders.png')
-q.pick('Only selected'); q.hit('All categories'); q.step(2); q.hit('My EQs   2'); q.keys=[27]; q.step(2); v=read_view(D+'view.tsv'); assert 'My EQs' not in v['cats']['fx'] and 'Smart' in v['cats']['fx'] and v['fx']['Echo']['cats']=='My EQs'
+q.ext.update(folders='0',native='1'); q.ext['page']='categories'; q.run('PluginPicker_Settings.lua'); q.step(3); assert not q.sees('Include REAPER Categories'); q.hit('Include User Folders'); q.step(2); assert q.ext['folders']=='1'; q.hit('Include REAPER Categories'); assert q.ext['native']=='0'; q.shot('/tmp/folders.png')
+q.pick('Only selected'); q.hit('All categories'); q.step(2); q.hit('My EQs'); q.keys=[27]; q.step(2); v=read_view(D+'view.tsv'); assert 'My EQs' not in v['cats']['fx'] and 'Smart' in v['cats']['fx'] and v['fx']['Echo']['cats']=='My EQs'
 q.run(P); q.step(16); q.events.append('cat\t'+q.view['fx']['Echo']['uid']+'\tMine'); q.step(3); assert q.view['fx']['Echo']['cats']=='Mine|My EQs' and 'Mine' in q.view['cats']['allfx']
 # the button in the corner of the picker: folders, categories, and off
 q.ext.update(folders='0',native='1',catmode='0'); q.events.append('close'); q.step(3); q.run(P); q.step(16); assert q.view['opt']['switch']=='Show Folders' and 'EQ' in q.view['cats']['fx']
 q.events.append('switch'); q.step(3); assert q.open and (q.ext['folders'],q.ext['native'])==('1','0') and q.view['opt']['switch']=='Show Categories' and q.view['cats']['fx']==['2nd','dynamics','Mine','Moved / here','My EQs','Smart'],q.view['cats']
 q.events.append('switch'); q.step(3); assert (q.ext['folders'],q.ext['native'])==('0','1') and 'My EQs' not in q.view['cats']['fx']; q.ext['folders']='1'; q.events.append('close'); q.step(3); q.run(P); q.step(16); assert q.view['opt']['switch']=='Show Folders'      # both: folders first
-q.events.append('close'); q.step(3); q.ext['page']='categories'; q.run('PluginPicker_Settings.lua'); q.step(3); q.hit('Button for folders in the picker'); assert q.ext['switch']=='0'; q.keys=[27]; q.step(2); q.run(P); q.step(16); assert q.view['opt']['switch']==''; q.ext.pop('switch')
+q.events.append('close'); q.step(3); q.ext['page']='categories'; q.run('PluginPicker_Settings.lua'); q.step(3); q.hit('Show Folders button'); assert q.ext['switch']=='0'; q.keys=[27]; q.step(2); q.run(P); q.step(16); assert q.view['opt']['switch']==''; q.ext.pop('switch')
 os.remove('/tmp/rp/reaper-fxfolders.ini'); q.events.append('close'); q.step(3); q.run(P); q.step(16); assert q.view['opt']['switch']==''
 # Instruments: categories of their own, off until they are switched on in Settings
 IF=[('VST3i: Syn (M)','syn.vst3'),('VST3i: Samp (M)','samp.vst3'),('VST3i: Drum (M)','drum.vst3'),('VST3i: Plain (M)','plain.vst3'),('VST3i: Tagless (M)','tagless.vst3'),('VST3i: Arp (M)','arp.vst3'),('VST3: Ef (M)','ef.vst3'),('VST3: Fx Midi (M)','fxmidi.vst3'),('VST3: No (M)','no.vst3')]
@@ -233,34 +233,36 @@ q.events.append('close'); q.step(20); q.ext['instcats']='0'; v=look(q); assert C
 # all of them switched off: none is shown. No instrument in a category yet: Instruments stays
 v=look(inst(instcats='1',instmode='1',insthide='Drums|MIDI|Other|Sampler|Synth')); assert v['cats']['inst'] in ([],['']) and v['cats']['fx']==['EQ','MIDI','Other'] and len(v['fx'])==9
 q=inst(instcats='1'); open(TAGS,'w').write('[category]\nef.vst3=EQ\nplain.vst3=Instrument\n'); v=look(q); assert v['cats']=={'inst':['Instruments'],'fx':['EQ','Other'],'allinst':['Instruments'],'allfx':['EQ','Other']},v['cats']
+def found(q): q.hit('Previews'); n=int([w[0] for w in q.words[-1] if ' captured' in w[0]][0].split()[2]); q.hit('Plugins'); q.step(2); return n
 # formats: instruments are switched on their own. Until then they follow the effects, as before
 IG=[('VST3i: A (M)','a.vst3'),('VST3: B (M)','b.vst3'),('VSTi: C (M)','c.vst'),('VST: D (M)','d.vst'),('CLAPi: E (M)','e.clap'),('CLAP: F (M)','f.clap')]
 def fm(**ext): q=inst(**ext); q.fx=IG; return ''.join(sorted(look(q)['fx']))
 assert [fm(),fm(vst2='1'),fm(vst3='0',vst2='1'),fm(vst3i='0'),fm(vst3='0',vst3i='1',clap='1'),fm(vst2='1',vst2i='0'),fm(vst2i='1')]==['AB','ABCD','CD','B','AEF','ABD','ABC']
-q=inst(vst2='1'); q.fx=IG; q.ext['page']='plugins'; q.run('PluginPicker_Settings.lua'); q.step(3); assert q.sees('VST3i') and q.sees('VSTi') and q.sees('4'); q.shot('/tmp/formats.png')
+q=inst(vst2='1'); q.fx=IG; q.ext['page']='plugins'; q.run('PluginPicker_Settings.lua'); q.step(3); assert q.sees('VST3i') and q.sees('VSTi') and found(q)==4; q.shot('/tmp/formats.png')
 def flip(l): q.step(2); x,y=q.at(l); q.click(q.win[1]-60,y); q.step(3)
-flip('VST3'); assert (q.ext['vst3'],q.ext['vst3i'])==('0','1') and q.sees('3'); flip('VST2'); assert (q.ext['vst2'],q.ext['vst2i'])==('0','1') and q.sees('2'); flip('VSTi'); flip('VST3i'); assert (q.ext['vst3i'],q.ext['vst2i'])==('0','0') and q.sees('0')
+flip('VST3'); assert (q.ext['vst3'],q.ext['vst3i'])==('0','1') and found(q)==3; flip('VST2'); assert (q.ext['vst2'],q.ext['vst2i'])==('0','1') and found(q)==2; flip('VSTi'); flip('VST3i'); assert (q.ext['vst3i'],q.ext['vst2i'])==('0','0') and found(q)==0
 # which category it opens with, and whether All is there. What is gone or empty is sorted out by the extension
 def opts(v): return v['opt']['home'],v['opt']['noall']
 assert opts(look(inst()))==('all','0') and opts(look(inst(home='fav',showall='0')))==('fav','1')
-q=inst(); q.ext['page']='picker'; q.run('PluginPicker_Settings.lua'); q.step(3); q.G.mouse_x=1000; q.G.mouse_wheel=-9000; q.step(9); assert q.sees('Show All') and q.sees('Open with') and q.sees('All')
-q.pick('Favorites'); q.hit('All'); assert q.ext['home']=='fav' and q.lastmenu.replace('!','')=='All|Favorites|Recent|Instruments|EQ|MIDI|Other' and any('While there are none' in w[0] for w in q.words[-1])
+q=inst(); q.ext['page']='picker'; q.run('PluginPicker_Settings.lua'); q.step(3); assert q.sees('Show All') and q.sees('Open with') and q.sees('All')
+q.pick('Favorites'); q.hit('All'); assert q.ext['home']=='fav' and q.lastmenu.replace('!','')=='All|Favorites|Recent|Instruments|EQ|MIDI|Other'
 q.pick('EQ'); q.hit('Favorites'); assert q.ext['home']=='EQ' and q.sees('EQ'); flip('Show All'); assert q.ext['showall']=='0'; q.pick('Recent'); q.hit('EQ'); assert q.ext['home']=='recent' and q.lastmenu.replace('!','')=='Favorites|Recent|Instruments|EQ|MIDI|Other'
-q.ext['home']='Gone'; q.step(2); assert q.sees('Instruments'); q.shot('/tmp/home.png'); q.hit('Instrument Categories'); q.hit('Categories for instruments'); q.hit('Picker'); q.G.mouse_x=1000; q.G.mouse_wheel=-9000; q.step(9); assert q.sees('Drums') and not q.sees('Instruments'); q.keys=[27]; q.step(2); assert opts(read_view(D+'view.tsv'))==('Gone','1')
+q.ext['home']='Gone'; q.step(2); assert q.sees('Instruments'); q.shot('/tmp/home.png'); q.hit('Instrument Categories'); q.hit('Categories for instruments'); q.hit('Picker'); q.step(2); assert q.sees('Drums') and not q.sees('Instruments'); q.keys=[27]; q.step(2); assert opts(read_view(D+'view.tsv'))==('Gone','1')
 # its page in Settings
-q=inst(); q.ext['page']='categories'; q.run('PluginPicker_Settings.lua'); q.step(3); q.hit('Instrument Categories'); q.step(2); assert not q.sees('Manage instruments'); q.shot('/tmp/inst0.png'); q.hit('Categories for instruments'); q.step(2); assert q.ext['instcats']=='1' and q.sees('Manage instruments'); q.pick('Only selected'); q.hit('All categories'); q.step(2); q.hit('Synth   2'); q.step(2); assert q.ext['insthide']=='Synth' and 'cathide' not in q.ext and not q.sees('EQ   1'); q.shot('/tmp/inst1.png')
+q=inst(); q.ext['page']='categories'; q.run('PluginPicker_Settings.lua'); q.step(3); q.hit('Instrument Categories'); q.step(2); assert not q.sees("REAPER's own categories"); q.shot('/tmp/inst0.png'); q.hit('Categories for instruments'); q.step(2); assert q.ext['instcats']=='1' and q.sees("REAPER's own categories"); q.pick('Only selected'); q.hit('All categories'); q.step(2); q.hit('Synth'); q.step(2); assert q.ext['insthide']=='Synth' and 'cathide' not in q.ext and not q.sees('EQ'); q.shot('/tmp/inst1.png')
 q.keys=[27]; q.step(2); v=read_view(D+'view.tsv'); assert v['cats']['inst']==['Drums','MIDI','Sampler','Other']
 q.ext['page']='instruments'; q.run('PluginPicker_Settings.lua'); q.step(3); q.hit('Select none'); assert q.ext['insthide']=='Drums|MIDI|Other|Sampler|Synth'; q.hit('Select all'); assert q.ext['insthide']==''; q.hit('Manage…'); assert q.cmds[-1].endswith('Categories.lua') and q.ext['page']=='instruments'
+def down(q): q.G.mouse_x=1000; q.G.mouse_wheel=-9000; q.step(9)
 # the font: default, then one of the system, in every window and in the picker; one that was removed falls back
 for sy,heavy in (('macOS-arm64','Lato Bold'),('Win64','Lato'),('Other','Lato')):
     q=inst(); q.system=sy; assert look(q)['opt']['font']==''
-    q.ext['page']='picker'; q.run('PluginPicker_Settings.lua'); q.step(3); usual=q.fonts[1]; assert q.sees('Default'); q.hit('Choose…'); q.step(3); q.shot('/tmp/font1_%s.png'%sy[:3]); assert q.sees('DejaVu Serif') and q.sees('Search 6 fonts')
+    q.ext['page']='picker'; q.run('PluginPicker_Settings.lua'); q.step(3); down(q); usual=q.fonts[1]; assert q.sees('Default'); q.hit('Choose…'); q.step(3); q.shot('/tmp/font1_%s.png'%sy[:3]); assert q.sees('DejaVu Serif') and q.sees('Search 6 fonts')
     q.type('la'); assert q.sees('Lato') and not q.sees('Carlito'); q.hit('Lato'); q.step(2); assert q.ext['font']=='Lato' and q.fonts[1][2]=='Lato' and q.fonts[2][2]==heavy and bool(q.fonts[2][1])==(heavy=='Lato'),q.fonts
-    q.keys=[27]; q.step(2); assert not q.dead and q.sees('Carlito'); q.shot('/tmp/font2_%s.png'%sy[:3]); q.keys=[1685026670]; q.step(3); assert q.ext['font']=='Zed Mono'; q.keys=[30064]; q.step(3); assert q.ext['font']=='Lato'; q.hit('Done'); q.step(2); assert q.sees('Lato') and q.sees('Thumbnail size') and not q.sees('Carlito'); q.shot('/tmp/font3_%s.png'%sy[:3])
-    q.hit('Choose…'); q.hit('Picker'); q.step(2); assert q.sees('Thumbnail size'); q.hit('Choose…'); q.hit('Previews'); q.step(2); assert q.sees('Capture new'); q.hit('Picker'); q.step(2); assert q.sees('Thumbnail size'); q.keys=[27]; q.step(2); assert q.dead
+    q.keys=[27]; q.step(2); assert not q.dead and q.sees('Carlito'); q.shot('/tmp/font2_%s.png'%sy[:3]); q.keys=[1685026670]; q.step(3); assert q.ext['font']=='Zed Mono'; q.keys=[30064]; q.step(3); assert q.ext['font']=='Lato'; q.hit('Done'); q.step(2); assert q.sees('Lato') and q.sees('Preview size') and not q.sees('Carlito'); q.shot('/tmp/font3_%s.png'%sy[:3])
+    q.hit('Choose…'); q.hit('Picker'); q.step(2); assert q.sees('Preview size'); q.hit('Choose…'); q.hit('Previews'); q.step(2); assert q.sees('Missing previews'); q.hit('Picker'); q.step(2); assert q.sees('Open with'); q.keys=[27]; q.step(2); assert q.dead
     assert look(q)['opt']['font']=='Lato'; q.run('PluginPicker_Categories.lua'); q.step(4); assert q.fonts[1][2]=='Lato'; q.keys=[27]; q.step(2)
-    q.ext['font']='Gone'; q.ext['page']='picker'; q.run('PluginPicker_Settings.lua'); q.step(3); assert q.fonts[1]==usual; q.hit('Choose…'); q.type('defa'); q.hit('Default'); assert q.ext['font']==''; q.keys=[13]; q.step(2); q.keys=[27]; q.step(2)
-Sim.r_PluginPicker_Fonts,f=None,Sim.r_PluginPicker_Fonts; q=inst(font='Lato'); q.ext['page']='picker'; q.run('PluginPicker_Settings.lua'); q.step(3); assert any('Restart REAPER' in w[0] for w in q.words[-1]); q.hit('Choose…'); assert q.sees('Thumbnail size'); Sim.r_PluginPicker_Fonts=f      # new scripts, extension not loaded yet
+    q.ext['font']='Gone'; q.ext['page']='picker'; q.run('PluginPicker_Settings.lua'); q.step(3); assert q.fonts[1]==usual; down(q); q.hit('Choose…'); q.type('defa'); q.hit('Default'); assert q.ext['font']==''; q.keys=[13]; q.step(2); q.keys=[27]; q.step(2)
+Sim.r_PluginPicker_Fonts,f=None,Sim.r_PluginPicker_Fonts; q=inst(font='Lato'); q.ext['page']='picker'; q.run('PluginPicker_Settings.lua'); q.step(3); down(q); assert any('Restart REAPER' in w[0] for w in q.words[-1]); q.hit('Choose…'); assert q.sees('Preview size'); Sim.r_PluginPicker_Fonts=f      # new scripts, extension not loaded yet
 # Manage from there: instruments only. A category effects have too keeps them
 def mi(system='macOS-arm64',page='instruments',**ext): q=inst(instcats='1',**ext); q.system=system; q.ext['page']=page; q.run('PluginPicker_Categories.lua'); q.step(4); return q
 for system in ('macOS-arm64','Win64','Other'):

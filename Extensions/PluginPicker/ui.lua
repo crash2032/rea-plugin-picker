@@ -115,7 +115,10 @@ function U.frame()
   return true
 end
 local shown_cursor
+local tip                                          -- the explanation of the row under the mouse: { s=, t=, on=, seen= }
+local function tip_off() if tip and tip.on then r.TrackCtl_SetToolTip("", 0, 0, false) end; tip = nil end
 function U.done()
+  if tip then if tip.seen then tip.seen = false else tip_off() end end
   if U.cursor ~= shown_cursor then shown_cursor = U.cursor; gfx.setcursor(U.cursor) end
   gfx.update()
 end
@@ -433,6 +436,19 @@ function U.sample(i, family, s, x, y, w, h, bg)
   gfx.blit(id, 1, 0, 0, 0, W, H, X(x), Y(y), W, H)
 end
 
+-- An explanation, after the mouse has rested on a row for a moment. The tooltip is REAPER's own.
+function U.tip(s, x, y, w, h)
+  if not U.over(x, y, w, h) then return end
+  if m.down or not tip or tip.s ~= s then tip_off(); tip = { s = s, t = r.time_precise() } end
+  if not tip.on and r.time_precise() - tip.t > .6 then
+    local px, py = r.GetMousePosition()
+    r.TrackCtl_SetToolTip(s, px + 12, py + (MAC and 14 or 18), true)      -- on macOS y grows upwards, and REAPER puts it 32 lower
+    tip.on = true
+  end
+  tip.seen = true
+end
+r.atexit(tip_off)
+
 ---------------------------------------------------------------- groups of settings
 -- Rows: { label=, sub=, and one of toggle=, choice=+names=, slider=+lo/hi/fmt, button=+fn=, value=, or draw=function(x, y, w, h)+h= }
 -- toggle, choice and slider are names of settings, or a table { get=, set= }.
@@ -467,6 +483,7 @@ function U.group(x, y, w, title, rows, foot)
         U.text(BODY, e.label, x + T.pad, ty, e.tw, T.body * 1.32, 4, T.text)
         U.para(SMALL, e.sub, x + T.pad, ty + T.body * 1.32, e.tw, T.dim)
       else U.text(BODY, e.label, x + T.pad, y, e.tw, h, 4, e.dim and T.dim or T.text) end
+      if e.tip then U.tip(e.tip, x, y, w, h) end
       if e.toggle then
         local on = value(e.toggle) == 1
         U.switch(type(e.toggle) == "string" and e.toggle or e.label, on, xr, yc)
@@ -482,6 +499,10 @@ function U.group(x, y, w, title, rows, foot)
       elseif e.button then
         local bw = U.button_w(e.button)
         if U.button(e.button, xr - bw, yc - T.btnh/2, bw, e.primary, e.off) then e.fn() end
+        if e.before then
+          local b2 = U.button_w(e.before)
+          if U.button(e.before, xr - bw - 8 - b2, yc - T.btnh/2, b2) then e.before_fn() end
+        end
       elseif e.value then U.text(BODY, e.value, x + w/2, y, w/2 - T.pad, h, 6, T.dim) end
     end
     y = y + h + T.rowgap
