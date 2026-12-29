@@ -430,7 +430,7 @@ end
 
 ---------------------------------------------------------------- the list as a file, for the overlay and for Stream Deck
 C.VIEW = C.data .. "/view.tsv"
--- Whose category c is for this plugin: true, the instruments' (Settings > Instruments), or that of effects and folders (Settings > Categories)
+-- Whose category c is for this plugin: true, the instruments' (Settings > Instrument Categories), or that of effects and folders (Settings > FX Categories)
 function C.of_inst(p, c)
   return p.inst and (c == C.INST or C.cfg.instcats == 1 and not p.dirs[c])
 end

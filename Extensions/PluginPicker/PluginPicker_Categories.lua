@@ -8,7 +8,7 @@ local T, m = U.T, U.m
 if r.set_action_options then r.set_action_options(1) end
 local page = r.GetExtState("PluginPicker", "page")
 local back = page ~= ""                                       -- opened from Settings: go back there
-local only = page == "instruments"                            -- from Settings > Instruments: nothing else is shown or changed
+local only = page == "instruments"                            -- from Settings > Instrument Categories: nothing else is shown or changed
 local MAC = C.os == "mac"
 local LEFT, MID, RIGHT = 11, 12, 13                           -- the columns, also the numbers of their pictures
 local NONE = {}                                               -- stands for "no category"

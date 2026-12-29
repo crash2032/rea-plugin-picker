@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.6.1
+
+- Settings: Categories is now FX Categories, Instruments is Instrument Categories
+
 ## 1.6.0
 
 - Categories for instruments: Settings → Instruments. Synths, samplers, drums and whatever else REAPER has for your instruments get their own places next to Instruments, which still shows all of them. Off by default, effects stay as they are

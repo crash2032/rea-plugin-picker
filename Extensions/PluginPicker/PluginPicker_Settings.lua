@@ -126,7 +126,7 @@ function page.instruments(x, y, w)
   if cfg.instcats == 0 then return U.group(x, y, w, "Instruments in the picker", rows) end
   local only = cfg.folders == 1 and cfg.native == 0
   rows[2] = { label = "Show", sub = "Instruments always shows every instrument", choice = "instmode", names = { "All categories", "Only selected" }, after = changed }
-  y = U.group(x, y, w, "Instruments in the picker", rows, only and "The picker shows your folders at the moment, so REAPER's categories are not there. Settings → Categories → Include REAPER categories brings them back."
+  y = U.group(x, y, w, "Instruments in the picker", rows, only and "The picker shows your folders at the moment, so REAPER's categories are not there. Settings → FX Categories → Include REAPER categories brings them back."
     or #icats == 0 and "REAPER has no categories for your instruments yet. Manage makes them." or nil)
   if cfg.instmode == 1 and #icats > 0 then y = switches(x, y, w, icats, true, "A new category in REAPER is shown until you switch it off.") end
   return U.group(x, y, w, "Categories of REAPER", {
@@ -182,7 +182,7 @@ function page.deck(x, y, w)
   }, "Needs the Stream Deck app 7.1 or newer.")
 end
 
-local pages = { { id = "plugins", name = "Plugins", icon = 1 }, { id = "picker", name = "Picker", icon = 2 }, { id = "categories", name = "Categories", icon = 3 }, { id = "instruments", name = "Instruments", icon = 6 }, { id = "previews", name = "Previews", icon = 4 } }
+local pages = { { id = "plugins", name = "Plugins", icon = 1 }, { id = "picker", name = "Picker", icon = 2 }, { id = "categories", name = "FX Categories", icon = 3 }, { id = "instruments", name = "Instrument Categories", icon = 6 }, { id = "previews", name = "Previews", icon = 4 } }
 if C.os ~= "linux" then pages[6] = { id = "deck", name = "Stream Deck", icon = 5 } end
 local now = r.GetExtState("PluginPicker", "page")
 r.DeleteExtState("PluginPicker", "page", false)
