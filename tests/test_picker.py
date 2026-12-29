@@ -24,7 +24,8 @@ assert len(os.listdir(D+'thumbs'))==2; go(); assert s.view['fx']['HardStop']['ha
 send('add','HardStop',1); assert s.open and len(adds(s))==1 and 'HardStop' in s.said
 # menu
 send('fav','HardStop'); assert s.view['fx']['HardStop']['fav']=='1'
-send('cat','HardStop','Tape'); assert cats()=='Tape'
+send('cat','HardStop','Tape'); assert cats()=='Clipper|Tape' and s.said=='HardStop: Clipper, Tape'; send('cat','HardStop','Clipper'); assert cats()=='Tape'      # several at once: a click puts it in or takes it out
+send('cat','HardStop','Tape'); assert cats()=='Other'; send('cat','HardStop','Mine'); assert cats()=='Mine'; send('cat','HardStop','Tape'); send('cat','HardStop','Other'); assert cats()=='Other'; send('cat','HardStop','Tape'); assert cats()=='Tape'
 s.inp='Mine; EQ'; send('custom','HardStop','Tape',40,'hard'); assert cats()=='Mine|EQ' and s.open and s.view['opt']['offset']=='40' and s.view['opt']['query']=='hard'
 send('auto','HardStop'); assert cats()==auto,cats()
 send('hide','HardStop'); assert s.view['fx']['HardStop']['hidden']=='1'; send('hide','HardStop')
@@ -226,8 +227,8 @@ os.remove('/tmp/rp/reaper-fxfolders.ini')
 q=inst(); q.run(P); q.step(16)
 def ev(*a): q.events.append('\t'.join([a[0],q.view['fx'][a[1]]['uid'],*a[2:]])); q.step(12); return C1(q.view)
 assert ev('cat','Syn','Mine')['Syn']=='Mine' and q.view['cats']['fx']==['EQ','MIDI','Mine','Other']; q.events.append('close'); q.step(20)
-q.ext['instcats']='1'; q.run(P); q.step(16); assert C1(q.view)['Syn']=='Instruments|Mine' and 'Mine' in q.view['cats']['inst']; assert ev('cat','Syn','Drums')['Syn']=='Instruments|Drums' and ev('cat','Samp','Drums')['Samp']=='Instruments|Drums'
-q.inp='Keys; Instruments'; assert ev('custom','Syn','all','0','')['Syn']=='Instruments|Keys' and q.preset=='Drums'; ev('custom','Plain','all','0',''); assert q.preset=='Instruments'
+q.ext['instcats']='1'; q.run(P); q.step(16); assert C1(q.view)['Syn']=='Instruments|Mine' and 'Mine' in q.view['cats']['inst']; assert ev('cat','Syn','Drums')['Syn']=='Instruments|Mine|Drums' and ev('cat','Samp','Synth')['Samp']=='Instruments|Sampler' and ev('cat','Drum','Drums')['Drum']=='Instruments'
+q.inp='Keys; Instruments'; assert ev('custom','Syn','all','0','')['Syn']=='Instruments|Keys' and q.preset=='Mine; Drums'; ev('custom','Plain','all','0',''); assert q.preset=='Instruments'
 q.events.append('close'); q.step(20); q.ext['instcats']='0'; v=look(q); assert C1(v)['Syn']=='Mine' and C1(v)['Samp']=='Instruments'; q.ext['instcats']='1'; q.run(P); q.step(16); assert ev('auto','Syn')['Syn']=='Instruments|Synth'; q.events.append('close'); q.step(20)
 # its page in Settings
 q=inst(); q.ext['page']='categories'; q.run('PluginPicker_Settings.lua'); q.step(3); q.hit('Instrument Categories'); q.step(2); assert not q.sees('Manage instruments'); q.shot('/tmp/inst0.png'); q.hit('Categories for instruments'); q.step(2); assert q.ext['instcats']=='1' and q.sees('Manage instruments'); q.pick('Only selected'); q.hit('All categories'); q.step(2); q.hit('Synth   2'); q.step(2); assert q.ext['insthide']=='Synth' and 'cathide' not in q.ext and not q.sees('EQ   1'); q.shot('/tmp/inst1.png')

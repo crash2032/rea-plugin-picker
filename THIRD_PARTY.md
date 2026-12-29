@@ -7,6 +7,8 @@ The released binaries contain, unchanged:
 - **zlib** by Jean-loup Gailly and Mark Adler, https://zlib.net/ (Windows and Linux)
 - **REAPER SDK** headers by Cockos Incorporated, https://github.com/justinfrankel/reaper-sdk
 
+The toolbar icon `Data/toolbar_icons/toolbar_plugin_picker.png` was drawn by **Rutgerus**, https://forum.cockos.com/showthread.php?t=313692
+
 WDL and zlib use the zlib license:
 
 > This software is provided 'as-is', without any express or implied warranty. In no event will the authors be held liable for any damages arising from the use of this software.

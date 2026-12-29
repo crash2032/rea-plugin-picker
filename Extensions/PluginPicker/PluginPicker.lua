@@ -96,7 +96,11 @@ function on.add(p, shift) add(p, false, shift == "1") end
 function on.addnew(p) add(p, true, false) end
 function on.fav(p) p.mem.fav = p.mem.fav ~= 1 and 1 or nil; C.save_db(); refresh() end
 function on.hide(p) p.mem.hidden = p.mem.hidden ~= 1 and 1 or nil; C.save_db(); refresh() end
-function on.cat(p, c) C.set_cat(p, c); C.save_db(); refresh() end
+function on.cat(p, c)
+  C.toggle_cat(p, c); C.save_db(); refresh()
+  p = byuid[p.uid]
+  if p then r.PluginPicker_ViewSay(p.disp .. ": " .. table.concat(p.cats, ", ")) end
+end
 function on.auto(p) C.set_cat(p); C.save_db(); refresh() end
 function on.delprev(p) os.remove(p.big); os.remove(p.small); p.mem.pic = nil; C.save_db(); refresh() end
 function on.custom(p, filter, offset, query)

@@ -11,9 +11,10 @@ On macOS allow REAPER in System Settings → Privacy & Security → Screen Recor
 - **Drag** onto a track. An instrument dropped on empty space gets a new track
 - **Instruments** go in front of the effects, and the first one on a track sets its input to all MIDI inputs. A MIDI input you chose stays. Settings → Picker can leave the input alone, arm the track, or have REAPER arm it whenever it is selected
 - **No track selected**: nothing happens, or the plugin gets a new track. Settings → Picker → Action if no track selected, separate for FX and instruments
-- **Right-click**: favorite, change the category, update the preview or choose a picture of your own (PNG, JPG), hide
+- **Right-click**: favorite, put it into one or more categories, update the preview or choose a picture of your own (PNG, JPG), hide
 - Pinch, or Ctrl+wheel on Windows and Linux, changes the thumbnail size
 - The **Picker** button next to Add and Remove in an FX window adds to that chain
+- A button in a REAPER toolbar: right-click the toolbar → Customize toolbar, add "Plugin Picker: Open", then Change icon → toolbar_plugin_picker
 - Or let REAPER's own **Add** button open the picker: Settings → Plugin Picker in FX windows → Replace Add. Option+click (Alt or Ctrl on Windows and Linux) still opens REAPER's browser
 
 ## Categories
@@ -32,7 +33,7 @@ Categories are the ones REAPER has for your plugins. Instruments share one categ
 
 The first version of REAPER's category file is kept as `Data/PluginPicker/reaper-fxtags-first.ini`, the one before the last save as `reaper-fxtags-backup.ini`.
 
-A right-click on a plugin in the picker changes its category there only.
+A plugin can be in several categories: drag it from the right column into each of them. A right-click on a plugin in the picker → Category does the same with check marks, for the picker only.
 
 ## Stream Deck
 

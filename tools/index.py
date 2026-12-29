@@ -48,6 +48,9 @@ def add(version, notes, commit, dist, index):
     d = ROOT + '/Extensions/PluginPicker'
     for name in sorted(os.listdir(d)):
         ET.SubElement(v, 'source', type='script', file='PluginPicker/' + name).text = f'{REPO}/raw/{commit}/Extensions/PluginPicker/{name}'
+    d = ROOT + '/Data/toolbar_icons'                         # for a button in one of REAPER's toolbars
+    for name in sorted(os.listdir(d)):
+        ET.SubElement(v, 'source', type='data', file='toolbar_icons/' + name).text = f'{REPO}/raw/{commit}/Data/toolbar_icons/{name}'
     ET.indent(root)
     ET.ElementTree(root).write(index, encoding='utf-8', xml_declaration=True)
 

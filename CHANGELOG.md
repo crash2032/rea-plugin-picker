@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.6.2
+
+- A plugin can be in several categories with a right-click in the picker: Category now has a check mark for each of them, a click puts the plugin in or takes it out
+- An icon for a button in REAPER's toolbars, by Rutgerus. Right-click a toolbar → Customize toolbar, add "Plugin Picker: Open", then Change icon → toolbar_plugin_picker
+
 ## 1.6.1
 
 - Settings: Categories is now FX Categories, Instruments is Instrument Categories

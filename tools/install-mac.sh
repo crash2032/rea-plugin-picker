@@ -8,6 +8,7 @@ lib="$R/UserPlugins/reaper_pluginpicker.dylib"; new=prebuilt/mac/reaper_pluginpi
 [ -f $new ] || { echo "STOP: run tools/build-mac.sh first"; exit 1; }
 if ! cmp -s $new "$lib" && pgrep -xq REAPER; then echo "STOP: quit REAPER first"; exit 1; fi
 mkdir -p "$R/Scripts/PluginPicker" "$R/UserPlugins" && cp Extensions/PluginPicker/* "$R/Scripts/PluginPicker/" || exit 1
+mkdir -p "$R/Data/toolbar_icons" && cp Data/toolbar_icons/* "$R/Data/toolbar_icons/" || exit 1
 # replaced as a new file: macOS refuses a signed library that was overwritten in place
 if ! cmp -s $new "$lib"; then cp $new "$lib.new" && mv -f "$lib.new" "$lib" || exit 1; fi
 echo "INSTALLED"

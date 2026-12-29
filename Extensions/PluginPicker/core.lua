@@ -209,6 +209,17 @@ function C.set_cat(p, c)
   elseif p.inst and C.cfg.instcats == 1 then p.mem.icat = c else p.mem.ucat = c end
 end
 
+-- A click on a category in the menu of a plugin: puts it in, or takes it out. The others stay.
+function C.toggle_cat(p, c)
+  if c == C.INST or c == C.OTHER then C.set_cat(p, c) return end
+  local t, had = {}, false
+  for _, k in ipairs(p.own) do
+    if k == c then had = true elseif k ~= C.INST and k ~= C.OTHER then t[#t+1] = k end
+  end
+  if not had then t[#t+1] = c end
+  C.set_cat(p, #t > 0 and table.concat(t, "|") or p.inst and C.INST or C.OTHER)
+end
+
 ---------------------------------------------------------------- folders of REAPER's FX browser
 -- A smart folder holds a search instead of plugins. The rules are REAPER's (WDL/has_strings.h): words that all have to be
 -- there, AND, OR, NOT, ( groups ), "quotes", ^start and end$.
