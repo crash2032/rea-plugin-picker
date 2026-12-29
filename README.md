@@ -4,7 +4,7 @@ Browse your plugins by their looks. Every plugin is a picture, one click adds it
 
 [![Watch the video. Plugin Picker over the REAPER window: plugins as pictures, one enlarged under the cursor, categories below](docs/video.png)](https://youtu.be/SOWT97HDoHA)
 
-[Watch the video](https://youtu.be/SOWT97HDoHA) · [First demo](https://youtu.be/87adfp_JW3U) · [Guide](docs/guide.md) · [Changelog](CHANGELOG.md) · [REAPER forum](https://forum.cockos.com/showthread.php?t=313692)
+[Watch the video](https://youtu.be/SOWT97HDoHA) · [Guide](docs/guide.md) · [Changelog](CHANGELOG.md) · [REAPER forum](https://forum.cockos.com/showthread.php?t=313692)
 
 - Search, favorites, REAPER's categories and your own FX folders
 - Click a plugin, or drag it onto a track
