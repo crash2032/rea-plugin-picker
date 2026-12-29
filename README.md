@@ -2,6 +2,8 @@
 
 Browse your plugins by their looks. Every plugin is a picture, one click adds it to the selected track.
 
+Made by [Abyss Sound Studio](https://abyss-prod.com/)®
+
 [![Watch the video. Plugin Picker over the REAPER window: plugins as pictures, one enlarged under the cursor, categories below](docs/video.png)](https://youtu.be/SOWT97HDoHA)
 
 [Watch the video](https://youtu.be/SOWT97HDoHA) · [Guide](docs/guide.md) · [Changelog](CHANGELOG.md) · [REAPER forum](https://forum.cockos.com/showthread.php?t=313692)
@@ -27,4 +29,6 @@ Bugs and ideas: [Issues](https://github.com/crash2032/rea-plugin-picker/issues).
 
 ## License
 
-MIT, see [LICENSE](LICENSE). Third-party code: [THIRD_PARTY.md](THIRD_PARTY.md). The name and logo of [Abyss Sound Studio](https://abyss-prod.com/) are not covered by the license.
+© 2026 Abyss Sound Studio. The code is under the [MIT license](LICENSE), third-party code is listed in [THIRD_PARTY.md](THIRD_PARTY.md).
+
+Abyss Sound Studio® is a registered trademark. The name and logo are not covered by the MIT license.

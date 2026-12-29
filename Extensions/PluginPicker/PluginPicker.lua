@@ -96,16 +96,17 @@ function on.add(p, shift) add(p, false, shift == "1") end
 function on.addnew(p) add(p, true, false) end
 function on.fav(p) p.mem.fav = p.mem.fav ~= 1 and 1 or nil; C.save_db(); refresh() end
 function on.hide(p) p.mem.hidden = p.mem.hidden ~= 1 and 1 or nil; C.save_db(); refresh() end
-function on.cat(p, c) p.mem.ucat = c; C.save_db(); refresh() end
-function on.auto(p) p.mem.ucat = nil; C.save_db(); refresh() end
+function on.cat(p, c) C.set_cat(p, c); C.save_db(); refresh() end
+function on.auto(p) C.set_cat(p); C.save_db(); refresh() end
 function on.delprev(p) os.remove(p.big); os.remove(p.small); p.mem.pic = nil; C.save_db(); refresh() end
 function on.custom(p, filter, offset, query)
   close(false)                             -- the question would open behind the overlay
-  local ok, s = r.GetUserInputs("Category: " .. p.disp, 1, "Separate several with ;,extrawidth=160", table.concat(p.own, "; "))
+  local own = table.concat(p.own, "; ", cfg.instcats == 1 and p.own[1] == C.INST and p.own[2] and 2 or 1)      -- an instrument is under Instruments anyway
+  local ok, s = r.GetUserInputs("Category: " .. p.disp, 1, "Separate several with ;,extrawidth=160", own)
   if ok then
     local t = {}
     for c in s:gmatch("[^,;|]+") do c = c:gsub("^%s+", ""):gsub("%s+$", ""); if c ~= "" then t[#t+1] = c end end
-    if #t > 0 then p.mem.ucat = table.concat(t, "|"); C.save_db(); load_list() end
+    if #t > 0 then C.set_cat(p, table.concat(t, "|")); C.save_db(); load_list() end
   end
   write_view({ filter = filter, offset = offset, query = query })
   r.PluginPicker_ViewOpen(FILE)

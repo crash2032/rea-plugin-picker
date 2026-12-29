@@ -452,7 +452,7 @@ function U.group(x, y, w, title, rows, foot)
 end
 
 ---------------------------------------------------------------- pages at the left, as in the settings of the system
-local TINT = { hex(0x3478F6), hex(0x8E8E93), hex(0xF09A37), hex(0x34A853), hex(0x8944E0) }
+local TINT = { hex(0x3478F6), hex(0x8E8E93), hex(0xF09A37), hex(0x34A853), hex(0x8944E0), hex(0xE0447C) }
 function U.sidebar(pages, now, w, icons)
   if MAC then color(T.side); U.rrect(8, 8, w - 8, U.H - 16, 12)
   elseif LINUX then color(T.side); U.rect(0, 0, w, U.H) end

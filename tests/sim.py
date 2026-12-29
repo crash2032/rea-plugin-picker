@@ -118,7 +118,7 @@ class Sim:
     canreload=True
     def r_AddRemoveReaScript(s,a,sec,p,c): assert os.path.isfile(p),p; s.cmds.append(p); return 60000+len(s.cmds)
     def r_GetTrackFromPoint(s,x,y): return s.trackat,0
-    def r_GetUserInputs(s,*a): return True,s.inp
+    def r_GetUserInputs(s,*a): s.preset=a[3]; return True,s.inp
     def r_EnumProjects(s,i): return s.projects[s.cur]
     def r_SelectProjectInstance(s,p): s.cur=s.projects.index(p); s.tracks=s.ptracks[p]
     def r_Main_SaveProjectEx(s,p,f,o): open(f,'w').write('x'); s.log.append(('save',p,f))

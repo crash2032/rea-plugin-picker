@@ -20,6 +20,8 @@ C.defaults = {
   names = 0,         -- plugin names under the thumbnails
   crop = C.os == "mac" and 54 or 27,        -- points cut from the top of a captured window (on macOS it includes the title bar)
   catmode = 0,                              -- categories to show in the picker: 0 all, 1 without the ones switched off
+  instcats = 0,                             -- 1: instruments have categories too, next to "Instruments", which always holds all of them
+  instmode = 0,                             -- the same as catmode, for the categories of instruments
   folders = 0,                              -- 1: the folders of REAPER's FX browser are categories too
   switch = 1,                               -- a button in the picker that switches between folders and categories
   native = 1,                               -- with folders: 0 leaves out REAPER's own categories
@@ -42,16 +44,17 @@ function C.set(k, v)
 end
 C.load_cfg()
 -- Categories switched off in Settings. Stored this way round, so a new category in REAPER shows up by itself.
-function C.hidden_cats()
+-- inst: the ones of instruments, which have a list of their own.
+function C.hidden_cats(inst)
   local t = {}
-  for c in r.GetExtState("PluginPicker", "cathide"):gmatch("[^|]+") do t[c] = true end
+  for c in r.GetExtState("PluginPicker", inst and "insthide" or "cathide"):gmatch("[^|]+") do t[c] = true end
   return t
 end
-function C.set_hidden_cats(t)
+function C.set_hidden_cats(t, inst)
   local l = {}
   for c in pairs(t) do l[#l+1] = c end
   table.sort(l)
-  r.SetExtState("PluginPicker", "cathide", table.concat(l, "|"), true)
+  r.SetExtState("PluginPicker", inst and "insthide" or "cathide", table.concat(l, "|"), true)
 end
 
 ---------------------------------------------------------------- helpers
@@ -80,6 +83,7 @@ function C.exists(p) return r.file_exists(p) end
 ---------------------------------------------------------------- categories
 -- "Instruments" is fixed. Every other category is the one REAPER has for the plugin, under REAPER's own name.
 C.INST, C.OTHER = "Instruments", "Other"
+function C.just_inst(c) c = C.lower(c); return c == "instruments" or c == "instrument" end      -- says no more than "Instruments" does
 function C.before(a, b)                            -- alphabetical, "Other" last
   if (a == C.OTHER) ~= (b == C.OTHER) then return b == C.OTHER end
   local x, y = C.lower(a), C.lower(b)
@@ -111,7 +115,7 @@ end
 
 ---------------------------------------------------------------- per-plugin memory
 C.db = {}
-local DBF = { "ucat","unused","fav","hidden","uses","last","status","w","h","ver","pic" }      -- pic: 1 for a picture chosen by the user
+local DBF = { "ucat","unused","fav","hidden","uses","last","status","w","h","ver","pic","icat" }      -- pic: 1 for a picture chosen by the user, icat: ucat of an instrument while instruments have categories
 function C.load_db()
   C.db = {}
   for line in (C.read(C.data .. "/plugins.tsv") or ""):gmatch("[^\n]+") do
@@ -187,10 +191,22 @@ local function tag_of(p, tags)
 end
 local function categorize(p)                       -- without folders and without Other
   local m = C.db[p.uid]
+  if p.inst and C.cfg.instcats == 1 then
+    local own = m and (m.icat or m.ucat) or not (C.cfg.folders == 1 and C.cfg.native == 0) and p.tag or ""
+    local t = { C.INST }
+    for _, c in ipairs(split(tostring(own))) do if not C.just_inst(c) then t[#t+1] = c end end
+    return t
+  end
   if m and m.ucat then return split(tostring(m.ucat)) end
   if p.inst then return { C.INST } end
   if C.cfg.folders == 1 and C.cfg.native == 0 then return {} end
   return split(p.tag or "")
+end
+
+-- A category chosen in the picker alone. c: "A|B", or nil for the one REAPER has.
+function C.set_cat(p, c)
+  if not c then p.mem.ucat, p.mem.icat = nil, nil
+  elseif p.inst and C.cfg.instcats == 1 then p.mem.icat = c else p.mem.ucat = c end
 end
 
 ---------------------------------------------------------------- folders of REAPER's FX browser
@@ -395,7 +411,8 @@ function C.load_list()
   end
   for _, p in ipairs(list) do
     local t = { table.unpack(p.own) }
-    for k, f in ipairs(folders) do if put[p.uid] and put[p.uid][k] then t[#t+1] = f.name end end
+    p.dirs = {}
+    for k, f in ipairs(folders) do if put[p.uid] and put[p.uid][k] then t[#t+1] = f.name; p.dirs[f.name] = true end end
     p.cats = split(table.concat(t, "|"))
     if #p.cats == 0 then p.cats = { C.OTHER } end
     p.kind = p.tag and p.tag:gsub("|", " ") or ""   -- an instrument is still found by typing "synth"
@@ -413,23 +430,37 @@ end
 
 ---------------------------------------------------------------- the list as a file, for the overlay and for Stream Deck
 C.VIEW = C.data .. "/view.tsv"
+-- Whose category c is for this plugin: true, the instruments' (Settings > Instruments), or that of effects and folders (Settings > Categories)
+function C.of_inst(p, c)
+  return p.inst and (c == C.INST or C.cfg.instcats == 1 and not p.dirs[c])
+end
 function C.write_view(list, target, state)
   local out = {}
   local function clean(s) return (tostring(s):gsub("[\t\r\n]", " ")) end
   local function opt(k, v) out[#out+1] = "O\t" .. k .. "\t" .. clean(v) end
-  local seen, offer, inst, fx, all, missing = {}, {}, {}, {}, {}, 0
-  local off = C.cfg.catmode == 1 and C.hidden_cats() or {}
+  local offer, inst, fx, all, allinst, missing = {}, {}, {}, {}, {}, 0
+  local off, ioff = C.cfg.catmode == 1 and C.hidden_cats() or {}, C.cfg.instmode == 1 and C.hidden_cats(true) or {}
+  local n = {}                                     -- category -> how many instruments and other plugins show it
   for _, p in ipairs(list) do
     for _, c in ipairs(p.own) do                   -- what a right-click offers: not the folders, REAPER keeps those
-      if c ~= C.INST and not offer[c] then offer[c] = true; all[#all+1] = c end
+      local i = C.cfg.instcats == 1 and p.inst
+      local k = (i and "i " or "f ") .. c
+      if c ~= C.INST and not offer[k] then offer[k] = true; local l = i and allinst or all; l[#l+1] = c end
     end
     for _, c in ipairs(p.cats) do
-      if p.mem.hidden ~= 1 and not seen[c] and not off[c] then seen[c] = true; table.insert(c == C.INST and inst or fx, c) end
+      local i = C.of_inst(p, c)
+      if p.mem.hidden ~= 1 and (c == C.INST or not (i and ioff or off)[c]) then
+        n[c] = n[c] or { 0, 0 }
+        n[c][i and 1 or 2] = n[c][i and 1 or 2] + 1
+      end
     end
     if p.mem.hidden ~= 1 and not p.has and p.mem.status ~= "failed" and p.mem.status ~= "crashed" then missing = missing + 1 end
   end
-  if not offer[C.OTHER] then all[#all+1] = C.OTHER end
-  table.sort(fx, C.before); table.sort(all, C.before)
+  if not offer["f " .. C.OTHER] then all[#all+1] = C.OTHER end
+  if #allinst == 0 then allinst[1] = C.INST end
+  for c, k in pairs(n) do if c ~= C.INST then table.insert(k[1] > 0 and k[1] >= k[2] and inst or fx, c) end end      -- a name both have is there once
+  table.sort(inst, C.before); table.sort(fx, C.before); table.sort(all, C.before); table.sort(allinst, C.before)
+  if n[C.INST] then table.insert(inst, 1, C.INST) end
   for _, k in ipairs({ "thumb", "crop", "dim", "names", "blur" }) do opt(k, C.cfg[k]) end
   opt("missing", missing)
   opt("target", target)
@@ -437,7 +468,7 @@ function C.write_view(list, target, state)
   for k, v in pairs(state or {}) do opt(k, v) end
   out[#out+1] = "C\tinst\t" .. clean(table.concat(inst, "|"))
   out[#out+1] = "C\tfx\t" .. clean(table.concat(fx, "|"))
-  out[#out+1] = "C\tallinst\t" .. C.INST
+  out[#out+1] = "C\tallinst\t" .. clean(table.concat(allinst, "|"))
   out[#out+1] = "C\tallfx\t" .. clean(table.concat(all, "|"))
   local order = {}
   for i, p in ipairs(list) do order[i] = p end
@@ -448,8 +479,11 @@ function C.write_view(list, target, state)
     return a.uid < b.uid
   end)
   for _, p in ipairs(order) do
-    local m = p.mem
-    out[#out+1] = table.concat({ "P", p.uid, clean(p.disp), clean(p.vendor), clean(table.concat(p.cats, "|")), p.inst and 1 or 0, p.has and 1 or 0,
+    local m, cats = p.mem, {}
+    for _, c in ipairs(p.cats) do                  -- switched off for instruments only, or for effects only: the other kind still shows it
+      if c == C.INST or not n[c] or not (C.of_inst(p, c) and ioff or off)[c] then cats[#cats+1] = c end
+    end
+    out[#out+1] = table.concat({ "P", p.uid, clean(p.disp), clean(p.vendor), clean(table.concat(cats, "|")), p.inst and 1 or 0, p.has and 1 or 0,
       m.w or 0, m.h or 0, m.ver or 0, m.fav or 0, m.hidden or 0, m.uses or 0, m.last or 0, p.small, p.big, clean(p.kind) }, "\t")
   end
   return C.write(C.VIEW, table.concat(out, "\n") .. "\n")
@@ -566,8 +600,8 @@ function C.save_tags(groups, ops)
   table.move(new, 1, #new, at + 1, out)
   if not C.write(C.TAGS, table.concat(out, nl) .. nl) then return nil, "REAPER's file reaper-fxtags.ini could not be written." end
   for _, g in ipairs(groups) do                    -- a category set in the picker alone would hide the new one
-    for _, u in ipairs({ g.uid, g.members[1].key }) do if C.db[u] then C.db[u].ucat = nil end end
-    for _, p in ipairs(g.members) do if C.db[p.key] then C.db[p.key].ucat = nil end end
+    for _, u in ipairs({ g.uid, g.members[1].key }) do if C.db[u] then C.db[u].ucat, C.db[u].icat = nil, nil end end
+    for _, p in ipairs(g.members) do if C.db[p.key] then C.db[p.key].ucat, C.db[p.key].icat = nil, nil end end
   end
   C.save_db()
   return true

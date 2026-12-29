@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.6.0
+
+- Categories for instruments: Settings → Instruments. Synths, samplers, drums and whatever else REAPER has for your instruments get their own places next to Instruments, which still shows all of them. Off by default, effects stay as they are
+- Choose there which of them to show, and Manage puts instruments into categories without the effects in between
+
 ## 1.5.5
 
 - Settings → Picker → Track input for instruments: "All MIDI inputs, armed when selected" turns on REAPER's automatic record-arm for the track, with monitoring

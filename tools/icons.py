@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Draws the icons of the settings window into Extensions/PluginPicker/icons.png: white on transparent, 48 px each. Needs cairocffi."""
 import cairocffi as cairo, math, os
-N, NAMES = 48, ['plugins', 'picker', 'categories', 'previews', 'deck']
+N, NAMES = 48, ['plugins', 'picker', 'categories', 'previews', 'deck', 'instruments']
 s = cairo.ImageSurface(cairo.FORMAT_ARGB32, N * len(NAMES), N); c = cairo.Context(s)
 c.set_source_rgb(1, 1, 1); c.set_line_width(6); c.set_line_cap(cairo.LINE_CAP_ROUND); c.set_line_join(cairo.LINE_JOIN_ROUND)
 def rr(x, y, w, h, r):
@@ -23,4 +23,7 @@ c.move_to(20, 68); c.line_to(41, 52); c.line_to(52, 61); c.line_to(64, 47); c.li
 at(4)                                              # keys
 for y in (20, 52):
     for x in (14, 38, 62): rr(x + 3, y + 3, 14, 18, 4); c.stroke()
+at(5)                                              # piano keys
+rr(16, 20, 64, 56, 8); c.stroke()
+for x in (37.5, 58.5): c.rectangle(x - 6, 22, 12, 30); c.fill(); c.move_to(x, 50); c.line_to(x, 74); c.stroke()
 s.write_to_png(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'Extensions', 'PluginPicker', 'icons.png'))

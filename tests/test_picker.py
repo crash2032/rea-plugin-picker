@@ -105,7 +105,7 @@ rows=[l.split('\t') for l in open(D+'plugins.tsv').read().split('\n') if l and n
 open(D+'plugins.tsv','w').write('\n'.join('\t'.join(l) for l in rows)+'\n')
 s=Sim(vw=2880,vh=1800); s.system='Other'; s.box=''; wire(s); settings('previews'); s.G.mouse_x=1000; s.G.mouse_wheel=-9000; s.answer=7; s.hit('Clear…'); assert 'Delete all previews? 4' in s.box or '%d files'%len([f for f in os.listdir(T) if f.endswith('.png')]) in s.box,s.box
 assert os.path.exists(T+'hardstop__raytown_productions.png'); s.answer=6; s.hit('Clear…'); assert os.listdir(T)==['notes.txt'],os.listdir(T)
-db={l.split('\t')[0]:l.split('\t') for l in open(D+'plugins.tsv').read().split('\n')}; assert db['hardstop__raytown_productions'][1:]==['Clipper','','1','','7','99','','','','4',''],db['hardstop__raytown_productions']; assert db['bad__x'][7]=='crashed'
+db={l.split('\t')[0]:l.split('\t') for l in open(D+'plugins.tsv').read().split('\n')}; assert db['hardstop__raytown_productions'][1:]==['Clipper','','1','','7','99','','','','4','',''],db['hardstop__raytown_productions']; assert db['bad__x'][7]=='crashed'
 v=[l.split('\t') for l in open(D+'view.tsv') if l.startswith('P\thardstop__')][0]; assert v[6]=='0' and v[10]=='1'; s.box=''; s.hit('Clear…'); assert 'no previews' in s.box
 # a plugin that is slow to draw is looked at again, a window that stays empty is not kept as a picture
 for blank,want in ((3,'ok'),(10**6,'failed')):
@@ -201,6 +201,49 @@ q.events.append('switch'); q.step(3); assert q.open and (q.ext['folders'],q.ext[
 q.events.append('switch'); q.step(3); assert (q.ext['folders'],q.ext['native'])==('0','1') and 'My EQs' not in q.view['cats']['fx']; q.ext['folders']='1'; q.events.append('close'); q.step(3); q.run(P); q.step(16); assert q.view['opt']['switch']=='Show Folders'      # both: folders first
 q.events.append('close'); q.step(3); q.ext['page']='categories'; q.run('PluginPicker_Settings.lua'); q.step(3); q.hit('Button for folders in the picker'); assert q.ext['switch']=='0'; q.keys=[27]; q.step(2); q.run(P); q.step(16); assert q.view['opt']['switch']==''; q.ext.pop('switch')
 os.remove('/tmp/rp/reaper-fxfolders.ini'); q.events.append('close'); q.step(3); q.run(P); q.step(16); assert q.view['opt']['switch']==''
+# Instruments: categories of their own, off until they are switched on in Settings
+IF=[('VST3i: Syn (M)','syn.vst3'),('VST3i: Samp (M)','samp.vst3'),('VST3i: Drum (M)','drum.vst3'),('VST3i: Plain (M)','plain.vst3'),('VST3i: Tagless (M)','tagless.vst3'),('VST3i: Arp (M)','arp.vst3'),('VST3: Ef (M)','ef.vst3'),('VST3: Fx Midi (M)','fxmidi.vst3'),('VST3: No (M)','no.vst3')]
+IT={'syn.vst3':'Synth','samp.vst3':'Sampler|Synth','drum.vst3':'Drums','plain.vst3':'Instrument','arp.vst3':'MIDI','ef.vst3':'EQ','fxmidi.vst3':'MIDI'}
+def inst(dirs=None,**ext):
+    install(); open(TAGS,'w').write('[category]\n'+''.join('%s=%s\n'%t for t in IT.items())); os.makedirs(D,exist_ok=True)
+    if dirs: write_folders(dirs)
+    q=Sim(vw=2880,vh=1800); q.fx=IF; q.ext.update(ext); wire(q); return q
+def look(q): q.run(P); q.step(16); v=q.view; q.events.append('close'); q.step(20); return v
+def C1(v): return {n:f['cats'] for n,f in v['fx'].items()}
+q=inst(); v=look(q); assert v['cats']=={'inst':['Instruments'],'fx':['EQ','MIDI','Other'],'allinst':['Instruments'],'allfx':['EQ','MIDI','Other']} and C1(v)['Syn']=='Instruments',v['cats']
+ON=dict(Syn='Instruments|Synth',Samp='Instruments|Sampler|Synth',Drum='Instruments|Drums',Plain='Instruments',Tagless='Instruments',Arp='Instruments|MIDI',Ef='EQ',No='Other'); ON['Fx Midi']='MIDI'
+q=inst(instcats='1'); v=look(q); assert C1(v)==ON and v['cats']=={'inst':['Instruments','Drums','MIDI','Sampler','Synth'],'fx':['EQ','Other'],'allinst':['Drums','MIDI','Sampler','Synth'],'allfx':['EQ','MIDI','Other']},v['cats']
+# each kind has its own list of categories: a name both use can be off for one of them
+v=look(inst(instcats='1',instmode='1',insthide='MIDI|Drums|EQ')); assert v['cats']['inst']==['Instruments','Sampler','Synth'] and v['cats']['fx']==['EQ','MIDI','Other'] and C1(v)['Arp']=='Instruments' and C1(v)['Fx Midi']=='MIDI' and C1(v)['Drum']=='Instruments|Drums'
+v=look(inst(instcats='1',catmode='1',cathide='MIDI|Synth')); assert v['cats']['inst']==['Instruments','Drums','MIDI','Sampler','Synth'] and v['cats']['fx']==['EQ','Other'] and C1(v)['Fx Midi']=='' and C1(v)['Arp']=='Instruments|MIDI'
+v=look(inst(instmode='1',insthide='Synth',catmode='1',cathide='Instruments|EQ')); assert v['cats']['inst']==['Instruments'] and v['cats']['fx']==['MIDI','Other']
+# with folders: a folder is a folder, whatever is in it; without REAPER's categories there are only folders
+F=[('Live',[('syn.vst3',3),('ef.vst3',3)]),('synth',[('samp.vst3',3)])]
+v=look(inst(F,instcats='1',folders='1')); assert v['cats']['inst']==['Instruments','Drums','MIDI','Sampler','Synth'] and v['cats']['fx']==['EQ','Live','Other'] and C1(v)['Syn']=='Instruments|Synth|Live' and C1(v)['Samp']=='Instruments|Sampler|Synth',(v['cats'],C1(v))
+v=look(inst(F,instcats='1',folders='1',native='0')); assert v['cats']['inst']==['Instruments'] and v['cats']['fx']==['Live','synth','Other'] and C1(v)['Drum']=='Instruments',v['cats']
+os.remove('/tmp/rp/reaper-fxfolders.ini')
+# right-click: kept apart from what was chosen while instruments had one category
+q=inst(); q.run(P); q.step(16)
+def ev(*a): q.events.append('\t'.join([a[0],q.view['fx'][a[1]]['uid'],*a[2:]])); q.step(12); return C1(q.view)
+assert ev('cat','Syn','Mine')['Syn']=='Mine' and q.view['cats']['fx']==['EQ','MIDI','Mine','Other']; q.events.append('close'); q.step(20)
+q.ext['instcats']='1'; q.run(P); q.step(16); assert C1(q.view)['Syn']=='Instruments|Mine' and 'Mine' in q.view['cats']['inst']; assert ev('cat','Syn','Drums')['Syn']=='Instruments|Drums' and ev('cat','Samp','Drums')['Samp']=='Instruments|Drums'
+q.inp='Keys; Instruments'; assert ev('custom','Syn','all','0','')['Syn']=='Instruments|Keys' and q.preset=='Drums'; ev('custom','Plain','all','0',''); assert q.preset=='Instruments'
+q.events.append('close'); q.step(20); q.ext['instcats']='0'; v=look(q); assert C1(v)['Syn']=='Mine' and C1(v)['Samp']=='Instruments'; q.ext['instcats']='1'; q.run(P); q.step(16); assert ev('auto','Syn')['Syn']=='Instruments|Synth'; q.events.append('close'); q.step(20)
+# its page in Settings
+q=inst(); q.ext['page']='categories'; q.run('PluginPicker_Settings.lua'); q.step(3); q.hit('Instruments'); q.step(2); assert not q.sees('Manage instruments'); q.shot('/tmp/inst0.png'); q.hit('Categories for instruments'); q.step(2); assert q.ext['instcats']=='1' and q.sees('Manage instruments'); q.pick('Only selected'); q.hit('All categories'); q.step(2); q.hit('Synth   2'); q.step(2); assert q.ext['insthide']=='Synth' and 'cathide' not in q.ext and not q.sees('EQ   1'); q.shot('/tmp/inst1.png')
+q.keys=[27]; q.step(2); v=read_view(D+'view.tsv'); assert v['cats']['inst']==['Instruments','Drums','MIDI','Sampler']
+q.ext['page']='instruments'; q.run('PluginPicker_Settings.lua'); q.step(3); q.hit('Select none'); assert q.ext['insthide']=='Drums|MIDI|Sampler|Synth'; q.hit('Select all'); assert q.ext['insthide']==''; q.hit('Manage…'); assert q.cmds[-1].endswith('Categories.lua') and q.ext['page']=='instruments'
+# Manage from there: instruments only. A category effects have too keeps them
+def mi(system='macOS-arm64',page='instruments',**ext): q=inst(instcats='1',**ext); q.system=system; q.ext['page']=page; q.run('PluginPicker_Categories.lua'); q.step(4); return q
+for system in ('macOS-arm64','Win64','Other'):
+    q=mi(system); assert q.sees('All instruments') and not q.sees('Ef') and not q.sees('EQ') and q.sees('Tagless') and q.sees('Drums'); q.hit('Drums',cat=True); q.drag('Tagless',(400,400),shot='/tmp/minst_%s.png'%system[:3]); assert q.sees('Added to Drums: 1 plugin')
+    q.hit('Save'); assert 'tagless.vst3=Drums' in tags() and q.cmds[-1].endswith('Settings.lua')
+q=mi(); q.inp='Arps'; q.pick('Rename…'); q.hit('MIDI',cat=True,btn=2); q.hit('Save'); assert 'arp.vst3=Arps\n' in tags() and 'fxmidi.vst3=MIDI\n' in tags(),tags()
+q=mi(); q.pick('Delete'); q.hit('MIDI',cat=True,btn=2); q.hit('Synth',cat=True,btn=2); q.hit('Save'); assert 'arp.vst3=\n' in tags() and 'fxmidi.vst3=MIDI\n' in tags() and 'samp.vst3=Sampler\n' in tags(),tags()
+q=mi(); q.inp='eq'; q.pick('New category with this plugin…'); q.hit('Tagless',btn=2); assert q.sees('EQ'); q.hit('Save'); assert 'tagless.vst3=EQ\n' in tags()
+# "Show in Picker" there, and in the window for everything, where it counts for both kinds
+q=mi(cathide='EQ'); q.hit('MIDI',cat=True); q.hit('Show in Picker'); q.hit('Instrument',cat=True); q.hit('Show in Picker'); assert any('Only instruments' in w[0] for w in q.words[-1]); q.hit('Save'); assert (q.ext['insthide'],q.ext['instmode'],q.ext['cathide'],q.ext.get('catmode'))==('MIDI','1','EQ',None),q.ext
+q=mi(page=''); assert q.sees('All plugins') and q.sees('Ef'); q.hit('MIDI',cat=True); q.hit('Show in Picker'); q.hit('Synth',cat=True); q.hit('Show in Picker'); q.hit('Save'); assert (q.ext['insthide'],q.ext['cathide'],q.ext['instmode'],q.ext['catmode'])==('MIDI|Synth','MIDI','1','1'),q.ext
 # the first instrument on a track: all MIDI inputs
 SY,EF=('VST3i: Sy (M)','sy.vst3'),('VST3: Ef (M)','ef.vst3')
 def put(what='Sy',chain=None,newtrack=0,ext={},default={},**track):

@@ -6,7 +6,9 @@ local C = dofile(dir .. "core.lua")
 local U, r = C.ui(), reaper
 local T, m = U.T, U.m
 if r.set_action_options then r.set_action_options(1) end
-local back = r.GetExtState("PluginPicker", "page") ~= ""      -- opened from Settings: go back there
+local page = r.GetExtState("PluginPicker", "page")
+local back = page ~= ""                                       -- opened from Settings: go back there
+local only = page == "instruments"                            -- from Settings > Instruments: nothing else is shown or changed
 local MAC = C.os == "mac"
 local LEFT, MID, RIGHT = 11, 12, 13                           -- the columns, also the numbers of their pictures
 local NONE = {}                                               -- stands for "no category"
@@ -15,8 +17,9 @@ local all, cats, cur, query, focus, status = nil, nil, nil, "", RIGHT, nil
 local empty = {}                                              -- new categories without plugins: REAPER cannot keep them
 local ops = {}                                                -- renamed and deleted categories, in order
 local off = C.cfg.catmode == 1 and C.hidden_cats() or {}      -- categories the picker does not show
-local function off_sig() local t = {}; for c in pairs(off) do t[#t+1] = c end; table.sort(t); return table.concat(t, "|") end
-local off_was = off_sig()
+local ioff = C.cfg.instmode == 1 and C.hidden_cats(true) or {}      -- the same for instruments, when they have categories
+local function off_sig(l) local t = {}; for c in pairs(l) do t[#t+1] = c end; table.sort(t); return table.concat(t, "|") end
+local off_was, ioff_was = off_sig(off), off_sig(ioff)
 local shown = { [MID] = {}, [RIGHT] = {} }                    -- the plugins in a column
 local sel = { [MID] = {}, [RIGHT] = {} }                      -- selected plugins
 local anchor = {}                                             -- where a Shift+click starts
@@ -25,39 +28,54 @@ local drag                                                    -- { from=, list= 
 ---------------------------------------------------------------- the data
 local function has(g, c) for _, k in ipairs(g.cats) do if k == c then return true end end return false end
 local function sig(g) local t = { table.unpack(g.cats) }; table.sort(t); return table.concat(t, "|") end
+local function mine(g) return g.inst or not only end
+-- The lists of switched off categories that count for one with inst instruments and fx other plugins. None: the picker always shows it
+local function lists(c, inst, fx)
+  local t, new = {}, inst + fx == 0
+  if fx > 0 or new and not only then t[1] = off end
+  if C.cfg.instcats == 1 and c ~= NONE and not C.just_inst(c) and (inst > 0 or new) then t[#t+1] = ioff end
+  return t
+end
+local function in_picker(c, t)
+  for _, l in ipairs(t) do if not l[c == NONE and C.OTHER or c] then return true end end
+  return #t == 0
+end
 local function changes()
   local t = {}
   for _, g in ipairs(all) do if sig(g) ~= g.was then t[#t+1] = g end end
   return t
 end
-local function unsaved() return #changes() > 0 or #ops > 0 or off_sig() ~= off_was end
+local function unsaved() return #changes() > 0 or #ops > 0 or off_sig(off) ~= off_was or off_sig(ioff) ~= ioff_was end
 local function filter()
   local words = {}
   for w in C.lower(query):gmatch("%S+") do words[#words+1] = w end
   local a, b = {}, {}
   for _, g in ipairs(all) do
-    if cur == NONE and #g.cats == 0 or cur ~= NONE and has(g, cur) then a[#a+1] = g end
-    local ok, s = true, g.search .. " " .. C.lower(table.concat(g.cats, " "))
+    if mine(g) and (cur == NONE and #g.cats == 0 or cur ~= NONE and has(g, cur)) then a[#a+1] = g end
+    local ok, s = mine(g), g.search .. " " .. C.lower(table.concat(g.cats, " "))
     for _, w in ipairs(words) do ok = ok and s:find(w, 1, true) ~= nil end
     if ok then b[#b+1] = g end
   end
   shown[MID], shown[RIGHT] = a, b
 end
 local function refresh()
-  local n, none = {}, 0
+  local n, none = {}, { 0, 0 }                                -- instruments, others
   for _, g in ipairs(all) do
-    if #g.cats == 0 then none = none + 1 end
-    for _, c in ipairs(g.cats) do n[c] = (n[c] or 0) + 1; empty[c] = nil end
+    local i = g.inst and 1 or 2
+    if mine(g) then
+      if #g.cats == 0 then none[i] = none[i] + 1 end
+      for _, c in ipairs(g.cats) do n[c] = n[c] or { 0, 0 }; n[c][i] = n[c][i] + 1; empty[c] = nil end
+    end
   end
-  for c in pairs(empty) do n[c] = 0 end
+  for c in pairs(empty) do n[c] = { 0, 0 } end
   cats = {}
-  for c, k in pairs(n) do cats[#cats+1] = { name = c, n = k } end
+  for c, k in pairs(n) do cats[#cats+1] = { name = c, n = k[1] + k[2], off = lists(c, k[1], k[2]) } end
   table.sort(cats, function(a, b)
     local x, y = C.lower(a.name), C.lower(b.name)
     if x ~= y then return x < y end
     return a.name < b.name
   end)
-  table.insert(cats, 1, { name = NONE, n = none })
+  table.insert(cats, 1, { name = NONE, n = none[1] + none[2], off = lists(NONE, none[1], none[2]) })
   local still = cur == NONE
   for _, c in ipairs(cats) do if c.name == cur then still = true end end
   if not still then cur = cats[2] and cats[2].name or NONE end
@@ -97,6 +115,7 @@ local function ask(title, text)                               -- a name for a ca
   s = s:gsub("[|=\r\n\t]", " "):gsub("^%s+", ""):gsub("%s+$", ""):gsub("%s+", " ")
   if s == "" then return end
   for _, c in ipairs(cats) do if c.name ~= NONE and c.name ~= text and C.lower(c.name) == C.lower(s) then return c.name, true end end
+  for _, g in ipairs(all) do for _, c in ipairs(g.cats) do if c ~= text and C.lower(c) == C.lower(s) then return c, false end end end      -- effects have it: the same spelling
   return s, false
 end
 local function new_cat(list)
@@ -107,35 +126,41 @@ local function new_cat(list)
   refresh(); show(c)
   if not list then status = old and "There is a category " .. c .. " already" or "Now drag plugins into " .. c end
 end
+-- Effects are in it too, but only instruments are shown: they keep it, and so does everything that is not installed
+local function shared(c)
+  if only then for _, g in ipairs(all) do if not g.inst and has(g, c) then return true end end end
+  return false
+end
 local function rename(c)
   local s, old = ask("Rename category", c)
   if not s or s == c then return end
   if old and r.ShowMessageBox(("There is a category %s already. Put the plugins of both into it?"):format(s), "Plugin Picker", 4) ~= 6 then return end
+  local both = shared(c)
   for _, g in ipairs(all) do
-    if has(g, c) then
+    if mine(g) and has(g, c) then
       local t, seen = {}, {}
       for _, k in ipairs(g.cats) do if k == c then k = s end; if not seen[k] then seen[k] = true; t[#t+1] = k end end
       g.cats = t
     end
   end
   if empty[c] then local e = empty[c]; empty[c] = nil; if not old then empty[s] = e end end
-  if off[c] then off[c] = nil; if not old then off[s] = true end end
-  ops[#ops+1] = { c, s }
+  for _, l in ipairs(both and { ioff } or { off, ioff }) do if l[c] then l[c] = nil; if not old then l[s] = true end end end
+  if not both then ops[#ops+1] = { c, s } end
   if cur == c then cur = s end
   status = c .. " is now " .. s
   refresh()
 end
 local function delete(c)
-  local n = 0
+  local n, both = 0, shared(c)
   for _, g in ipairs(all) do
-    if has(g, c) then
+    if mine(g) and has(g, c) then
       local t = {}
       for _, k in ipairs(g.cats) do if k ~= c then t[#t+1] = k end end
       g.cats = t; n = n + 1
     end
   end
-  empty[c], off[c] = nil, nil
-  ops[#ops+1] = { c, false }
+  empty[c], ioff[c] = nil, nil
+  if not both then off[c] = nil; ops[#ops+1] = { c, false } end
   if cur == c then sel[MID] = {} end
   status = ("Deleted %s. %s left it"):format(c, plural(n, "plugin"))
   refresh()
@@ -154,9 +179,13 @@ local function save()
       r.ShowMessageBox("Saved. To see it in REAPER's own FX browser, press F5 there or restart REAPER.", "Plugin Picker", 0)
     end
   end
-  if off_sig() ~= off_was then
+  if off_sig(off) ~= off_was then
     C.set_hidden_cats(off)
     if next(off) then C.set("catmode", 1) end                 -- the same as "Only selected" in Settings
+  end
+  if off_sig(ioff) ~= ioff_was then
+    C.set_hidden_cats(ioff, true)
+    if next(ioff) then C.set("instmode", 1) end
   end
   if unsaved() then C.write_view(C.load_list(), "") end
   return true
@@ -242,7 +271,7 @@ local function column_left(x, y, w, h)
     if aim then target = c.name end
     row_back(0, ry, w - 6, on or aim, focus == LEFT and not drag or aim, over and not drag)
     local lit = (on and focus == LEFT and not drag or aim) and T.on
-    U.text(U.BODY, c.name == NONE and "No category" or c.name, 13, ry, w - 62, RH, 4, lit or (c.name == NONE or off[c.name]) and T.dim or T.text)
+    U.text(U.BODY, c.name == NONE and "No category" or c.name, 13, ry, w - 62, RH, 4, lit or (c.name == NONE or not in_picker(c.name, c.off)) and T.dim or T.text)
     U.text(U.SMALL, tostring(c.n), w - 56, ry, 34, RH, 6, lit or T.dim)
     if U.pressed(0, ry, w - 20, RH) or m.right and U.over(0, ry, w - 20, RH) then show(c.name); focus = LEFT end
     if m.double and U.over(0, ry, w - 20, RH) and c.name ~= NONE then m.edit = c.name end
@@ -332,15 +361,14 @@ end
 ---------------------------------------------------------------- window
 -- "Show in Picker" for the selected category. Plugins without a category are under Other there.
 local function show_box(xr, yc)
-  local fx = false                                            -- instruments have their own category in the picker, always
-  for _, g in ipairs(shown[MID]) do if not g.inst then fx = true break end end
-  local only = #shown[MID] > 0 and not fx
-  local c = cur == NONE and C.OTHER or cur
-  local hit, w = U.checkbox("Show in Picker", only or not off[c], xr, yc, only)
-  if hit and only then status = "Only instruments here. The picker always shows them under Instruments."
+  local l = {}
+  for _, k in ipairs(cats) do if k.name == cur then l = k.off end end
+  local c, on, fixed = cur == NONE and C.OTHER or cur, in_picker(cur, l), #l == 0      -- fixed: instruments that are under Instruments, always
+  local hit, w = U.checkbox("Show in Picker", on, xr, yc, fixed)
+  if hit and fixed then status = "Only instruments here. The picker always shows them under Instruments."
   elseif hit then
-    off[c] = not off[c] or nil
-    status = c .. (off[c] and " is hidden in the picker. Its plugins stay under All." or " is shown in the picker.")
+    for _, t in ipairs(l) do t[c] = on or nil end
+    status = c .. (on and " is hidden in the picker. Its plugins stay under All." or " is shown in the picker.")
   end
   return w
 end
@@ -359,10 +387,11 @@ local function draw()
   if U.button("+", x1 + w1 - 34, pad, 34) then m.menu = function() new_cat() end end
   local bw = show_box(x2 + w2 - 4, pad + T.btnh / 2)
   U.text(U.TITLE, cur == NONE and "No category" or cur, x2 + 4, pad, w2 - bw - 20, T.btnh, 4, T.text)
-  U.text(U.TITLE, "All plugins", x3 + 4, pad, 100, T.btnh, 4, T.text)
-  local sx = x3 + 108
-  local q = U.search(query, sx, pad - 1, w3 - 108, focus == "search", "Search")
-  if q ~= query then type_query(q) elseif U.pressed(sx, pad, w3 - 108, T.btnh) then focus = "search" end
+  local tw = only and 138 or 108
+  U.text(U.TITLE, only and "All instruments" or "All plugins", x3 + 4, pad, tw - 8, T.btnh, 4, T.text)
+  local sx = x3 + tw
+  local q = U.search(query, sx, pad - 1, w3 - tw, focus == "search", "Search")
+  if q ~= query then type_query(q) elseif U.pressed(sx, pad, w3 - tw, T.btnh) then focus = "search" end
 
   column_left(x1, top, w1, h)
   local in_mid = drag and m.x >= x2 and m.x < x2 + w2 and m.y >= top and m.y < bottom
@@ -438,5 +467,5 @@ local function loop()
   if want then finish() return end
   r.defer(loop)
 end
-U.open("Plugin Picker: Manage Categories", 980, 640)
+U.open(only and "Plugin Picker: Manage Instruments" or "Plugin Picker: Manage Categories", 980, 640)
 loop()

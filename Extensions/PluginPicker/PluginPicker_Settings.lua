@@ -6,23 +6,32 @@ local U, r, cfg = C.ui(), reaper, C.cfg
 local T = U.T
 if r.set_action_options then r.set_action_options(1) end
 local PIC, LOGO, ICONS, PAGE = 1, 2, 3, 10
-local list, info, sample, cats, stale
+local list, info, sample, cats, icats, stale
 
 local function reload()
   list = C.load_list()
   stale = nil
   info = { all = #list, has = 0, failed = 0 }
   sample = nil
-  local n = {}
+  local n, k = {}, {}                        -- plugins per category: effects and folders, instruments
   for _, p in ipairs(list) do
     if p.has then info.has = info.has + 1; if not sample and p.mem.w then sample = p end end
     if p.mem.status == "failed" or p.mem.status == "crashed" then info.failed = info.failed + 1 end
-    if p.mem.hidden ~= 1 then for _, c in ipairs(p.cats) do if c ~= C.INST then n[c] = (n[c] or 0) + 1 end end end
+    if p.mem.hidden ~= 1 then 
+      for _, c in ipairs(p.cats) do
+        local t = C.of_inst(p, c) and k or n
+        if c ~= C.INST then t[c] = (t[c] or 0) + 1 end
+      end
+    end
   end
-  for c in pairs(C.hidden_cats()) do n[c] = n[c] or 0 end
-  cats = {}
-  for c, k in pairs(n) do cats[#cats+1] = { name = c, n = k } end
-  table.sort(cats, function(a, b) return C.before(a.name, b.name) end)
+  local function sorted(n, off)
+    local t = {}
+    for c in pairs(off) do n[c] = n[c] or 0 end
+    for c, i in pairs(n) do t[#t+1] = { name = c, n = i } end
+    table.sort(t, function(a, b) return C.before(a.name, b.name) end)
+    return t
+  end
+  cats, icats = sorted(n, C.hidden_cats()), sorted(k, C.hidden_cats(true))
   if sample then gfx.loadimg(PIC, sample.big) end
 end
 local changed
@@ -72,6 +81,25 @@ function page.picker(x, y, w)
   })
 end
 
+-- One switch for every category in l. inst: they are those of instruments
+local function switches(x, y, w, l, inst, foot)
+  local off, rows, any, every = C.hidden_cats(inst), {}, false, true
+  for _, c in ipairs(l) do
+    if off[c.name] then any = true else every = false end
+    rows[#rows+1] = { label = c.name .. "   " .. c.n, toggle = { get = function() return off[c.name] and 0 or 1 end,
+      set = function(v) off[c.name] = v == 0 or nil; C.set_hidden_cats(off, inst); changed() end } }
+  end
+  table.insert(rows, 1, { h = T.btnh + 14, draw = function(bx, by, bw)
+    local a, b = U.button_w("Select all"), U.button_w("Select none")
+    if U.button("Select all", bx + T.pad, by + 7, a, false, not any) then C.set_hidden_cats({}, inst); changed() end
+    if U.button("Select none", bx + T.pad + a + 8, by + 7, b, false, every) then
+      for _, c in ipairs(l) do off[c.name] = true end
+      C.set_hidden_cats(off, inst); changed()
+    end
+  end })
+  return U.group(x, y, w, nil, rows, foot)
+end
+
 function page.categories(x, y, w)
   local rows = {
     { label = "Show", sub = "All always shows every plugin", choice = "catmode", names = { "All categories", "Only selected" }, after = changed },
@@ -83,25 +111,27 @@ function page.categories(x, y, w)
   rows[#rows+1] = { label = "Button for folders in the picker", sub = "Bottom right: switches between your folders and REAPER's categories. It is there when you have folders", toggle = "switch", after = changed }
   y = U.group(x, y, w, "Categories in the picker", rows, cfg.folders == 1 and "Plugins you put into a folder yourself are shown even when their format or Built-in plugins is off." or nil)
   if cfg.catmode == 1 then
-    local off, rows, any, every = C.hidden_cats(), {}, false, true
-    for _, c in ipairs(cats) do
-      if off[c.name] then any = true else every = false end
-      rows[#rows+1] = { label = c.name .. "   " .. c.n, toggle = { get = function() return off[c.name] and 0 or 1 end,
-        set = function(v) off[c.name] = v == 0 or nil; C.set_hidden_cats(off); changed() end } }
-    end
-    table.insert(rows, 1, { h = T.btnh + 14, draw = function(bx, by, bw)
-      local a, b = U.button_w("Select all"), U.button_w("Select none")
-      if U.button("Select all", bx + T.pad, by + 7, a, false, not any) then C.set_hidden_cats({}); changed() end
-      if U.button("Select none", bx + T.pad + a + 8, by + 7, b, false, every) then
-        for _, c in ipairs(cats) do off[c.name] = true end
-        C.set_hidden_cats(off); changed()
-      end
-    end })
-    y = U.group(x, y, w, nil, rows, "Instruments is always there when you have any. A new category or folder in REAPER is shown until you switch it off.")
+    y = switches(x, y, w, cats, false, "Instruments is always there when you have any. A new category or folder in REAPER is shown until you switch it off.")
   end
   return U.group(x, y, w, "Categories of REAPER", {
     { label = "Manage categories", sub = "Choose which plugins are in which category. Applies to all of REAPER, its FX browser too.", button = "Manage…",
       fn = function() r.SetExtState("PluginPicker", "page", "categories", false); leave("PluginPicker_Categories.lua") end },
+  })
+end
+
+function page.instruments(x, y, w)
+  local rows = {
+    { label = "Categories for instruments", sub = "Synths, samplers, drums and so on, next to Instruments", toggle = "instcats", after = sources },
+  }
+  if cfg.instcats == 0 then return U.group(x, y, w, "Instruments in the picker", rows) end
+  local only = cfg.folders == 1 and cfg.native == 0
+  rows[2] = { label = "Show", sub = "Instruments always shows every instrument", choice = "instmode", names = { "All categories", "Only selected" }, after = changed }
+  y = U.group(x, y, w, "Instruments in the picker", rows, only and "The picker shows your folders at the moment, so REAPER's categories are not there. Settings → Categories → Include REAPER categories brings them back."
+    or #icats == 0 and "REAPER has no categories for your instruments yet. Manage makes them." or nil)
+  if cfg.instmode == 1 and #icats > 0 then y = switches(x, y, w, icats, true, "A new category in REAPER is shown until you switch it off.") end
+  return U.group(x, y, w, "Categories of REAPER", {
+    { label = "Manage instruments", sub = "Choose which instruments are in which category. Applies to all of REAPER, its FX browser too.", button = "Manage…",
+      fn = function() r.SetExtState("PluginPicker", "page", "instruments", false); leave("PluginPicker_Categories.lua") end },
   })
 end
 
@@ -152,11 +182,11 @@ function page.deck(x, y, w)
   }, "Needs the Stream Deck app 7.1 or newer.")
 end
 
-local pages = { { id = "plugins", name = "Plugins", icon = 1 }, { id = "picker", name = "Picker", icon = 2 }, { id = "categories", name = "Categories", icon = 3 }, { id = "previews", name = "Previews", icon = 4 } }
-if C.os ~= "linux" then pages[5] = { id = "deck", name = "Stream Deck", icon = 5 } end
+local pages = { { id = "plugins", name = "Plugins", icon = 1 }, { id = "picker", name = "Picker", icon = 2 }, { id = "categories", name = "Categories", icon = 3 }, { id = "instruments", name = "Instruments", icon = 6 }, { id = "previews", name = "Previews", icon = 4 } }
+if C.os ~= "linux" then pages[6] = { id = "deck", name = "Stream Deck", icon = 5 } end
 local now = r.GetExtState("PluginPicker", "page")
 r.DeleteExtState("PluginPicker", "page", false)
-if not page[now] or now == "deck" and not pages[5] then now = "plugins" end
+if not page[now] or now == "deck" and not pages[6] then now = "plugins" end
 
 -- studio logo, copyright and link, bottom left
 local SIDE = C.os == "mac" and 208 or 216
