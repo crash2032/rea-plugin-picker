@@ -2,8 +2,6 @@
 
 Browse your plugins by their looks. Every plugin is a picture, one click adds it to the selected track.
 
-Made by [Abyss Sound Studio](https://abyss-prod.com/)®
-
 [![Watch the video. Plugin Picker over the REAPER window: plugins as pictures, one enlarged under the cursor, categories below](docs/video.png)](https://youtu.be/SOWT97HDoHA)
 
 [Watch the video](https://youtu.be/SOWT97HDoHA) · [Guide](docs/guide.md) · [Changelog](CHANGELOG.md) · [REAPER forum](https://forum.cockos.com/showthread.php?t=313692)
@@ -12,6 +10,9 @@ Made by [Abyss Sound Studio](https://abyss-prod.com/)®
 - Click a plugin, or drag it onto a track
 - Opens from a shortcut or from a button in the FX window
 - Stream Deck plugin with your plugins on the keys
+
+By [Abyss Sound Studio](https://abyss-prod.com/) ®
+
 
 ## Install
 
