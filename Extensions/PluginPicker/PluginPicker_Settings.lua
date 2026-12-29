@@ -119,7 +119,7 @@ end
 -- The window that changes REAPER's own categories
 local function manage(x, y, w, id)
   return U.group(x, y, w, nil, {
-    { label = "REAPER's own categories", tip = "Changes the FX browser of REAPER too", button = "Manage…",
+    { label = "REAPER's own categories", tip = "Their plugins, and their order in the picker. The plugins change in REAPER's FX browser too", button = "Manage…",
       fn = function() r.SetExtState("PluginPicker", "page", id, false); leave("PluginPicker_Categories.lua") end },
   })
 end

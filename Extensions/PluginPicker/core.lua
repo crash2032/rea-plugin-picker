@@ -95,11 +95,42 @@ function C.exists(p) return r.file_exists(p) end
 -- "Instruments" is fixed. Every other category is the one REAPER has for the plugin, under REAPER's own name.
 C.INST, C.OTHER = "Instruments", "Other"
 function C.just_inst(c) c = C.lower(c); return c == "instruments" or c == "instrument" end      -- says no more than "Instruments" does
-function C.before(a, b)                            -- alphabetical, "Other" last
-  if (a == C.OTHER) ~= (b == C.OTHER) then return b == C.OTHER end
+local function abc(a, b)
   local x, y = C.lower(a), C.lower(b)
   if x ~= y then return x < y end
   return a < b
+end
+-- The order of the categories, made in Manage: "" from A to Z, "|desc" from Z to A, or their names one after the other.
+-- A name that is not among them (a new category, a folder) comes after the one before it in the alphabet.
+local names, rank, near
+function C.use_order(s)
+  C.order, names, rank, near = s, {}, nil, {}
+  if s == "" or s == "|desc" then return end
+  rank = {}
+  for c in s:gmatch("[^|]+") do if not rank[c] then names[#names+1] = c; rank[c] = #names end end
+end
+function C.load_order() C.use_order(r.GetExtState("PluginPicker", "catorder")) end
+function C.set_order(s) r.SetExtState("PluginPicker", "catorder", s, true); C.use_order(s) end
+function C.own_order() return rank ~= nil end
+C.load_order()
+local function place(c)
+  if rank[c] then return rank[c], 0 end
+  if not near[c] then
+    local best
+    for _, k in ipairs(names) do if abc(k, c) and (not best or abc(best, k)) then best = k end end
+    near[c] = best and rank[best] or 0
+  end
+  return near[c], 1
+end
+function C.before(a, b)                            -- "Other" is last, always
+  if (a == C.OTHER) ~= (b == C.OTHER) then return b == C.OTHER end
+  if rank then
+    local i, k = place(a)
+    local j, l = place(b)
+    if i ~= j then return i < j end
+    if k ~= l then return k < l end
+  elseif C.order == "|desc" then return abc(b, a) end
+  return abc(a, b)
 end
 local function split(s)
   local t, seen = {}, {}
@@ -407,6 +438,7 @@ end
 
 function C.load_list()
   C.load_db()
+  C.load_order()
   local cfg, byuid, list = C.cfg, {}, {}
   local found, folders = collect(function(p) return (p.inst and cfg[p.fmt .. "i"] or cfg[p.fmt]) == 1 and (not p.stock or cfg.stock == 1) end)
   local put = {}                                    -- folders of all versions of a plugin together
@@ -485,6 +517,10 @@ function C.shown_cats(list)
   if not offer["f " .. C.OTHER] then all[#all+1] = C.OTHER end
   if whole then allinst = { C.INST } elseif not offer["i " .. C.OTHER] then allinst[#allinst+1] = C.OTHER end
   for c, k in pairs(n) do if c ~= C.INST then table.insert(k[1] > 0 and k[1] >= k[2] and inst or fx, c) end end      -- a name both have is there once
+  if C.own_order() then                            -- instruments are not before the effects then, but where the user put them
+    table.move(inst, 1, #inst, #fx + 1, fx)
+    inst = {}
+  end
   table.sort(inst, C.before); table.sort(fx, C.before); table.sort(all, C.before); table.sort(allinst, C.before)
   if whole and n[C.INST] then table.insert(inst, 1, C.INST) end
   return { inst = inst, fx = fx, allinst = allinst, allfx = all, n = n, missing = missing, off = off, ioff = ioff }

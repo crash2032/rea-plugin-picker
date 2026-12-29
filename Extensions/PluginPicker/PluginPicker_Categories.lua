@@ -24,6 +24,8 @@ local shown = { [MID] = {}, [RIGHT] = {} }                    -- the plugins in 
 local sel = { [MID] = {}, [RIGHT] = {} }                      -- selected plugins
 local anchor = {}                                             -- where a Shift+click starts
 local drag                                                    -- { from=, list= } while plugins are dragged
+local lift                                                    -- { name=, at= } while a category is dragged: at is the row it would go before
+local ord_was = C.order
 
 ---------------------------------------------------------------- the data
 local function has(g, c) for _, k in ipairs(g.cats) do if k == c then return true end end return false end
@@ -45,7 +47,7 @@ local function changes()
   for _, g in ipairs(all) do if sig(g) ~= g.was then t[#t+1] = g end end
   return t
 end
-local function unsaved() return #changes() > 0 or #ops > 0 or off_sig(off) ~= off_was or off_sig(ioff) ~= ioff_was end
+local function unsaved() return #changes() > 0 or #ops > 0 or off_sig(off) ~= off_was or off_sig(ioff) ~= ioff_was or C.order ~= ord_was end
 local function filter()
   local words = {}
   for w in C.lower(query):gmatch("%S+") do words[#words+1] = w end
@@ -58,6 +60,33 @@ local function filter()
   end
   shown[MID], shown[RIGHT] = a, b
 end
+-- The order of the categories is the one they have in the picker. From A to Z and from Z to A instruments come before the effects there, when they have
+-- categories. t: the names; first: the ones of instruments
+local full, first = {}, {}
+local function arrange(t)
+  local apart = C.cfg.instcats == 1 and not C.own_order()
+  table.sort(t, function(a, b)
+    if apart and first[a] ~= first[b] then return first[a] ~= nil end
+    return C.before(a, b)
+  end)
+  return t
+end
+local function arranged(s, t)                                 -- a copy of t in the order s
+  local now = C.order
+  C.use_order(s)
+  local l = arrange({ table.unpack(t) })
+  C.use_order(now)
+  return l
+end
+local function same(a, b) return table.concat(a, "|") == table.concat(b, "|") end
+local function names() local t = {}; for _, c in ipairs(cats) do if c.name ~= NONE then t[#t+1] = c.name end end return t end
+local function sort_now() local t = names(); return same(t, arranged("", t)) and 1 or same(t, arranged("|desc", t)) and 2 or 3 end
+local function reorder(t)                                     -- t: what the column shows, in its new order. The others stay where they are
+  local mine, k, l = {}, 0, {}
+  for _, c in ipairs(t) do mine[c] = true end
+  for i, c in ipairs(full) do if mine[c] then k = k + 1; l[i] = t[k] else l[i] = c end end
+  C.use_order(same(l, arranged("", l)) and "" or same(l, arranged("|desc", l)) and "|desc" or table.concat(l, "|"))
+end
 local function refresh()
   local n, none = {}, { 0, 0 }                                -- instruments, others
   for _, g in ipairs(all) do
@@ -69,12 +98,15 @@ local function refresh()
   end
   for c in pairs(empty) do n[c] = { 0, 0 } end
   cats = {}
-  for c, k in pairs(n) do cats[#cats+1] = { name = c, n = k[1] + k[2], off = lists(c, k[1], k[2]) } end
-  table.sort(cats, function(a, b)
-    local x, y = C.lower(a.name), C.lower(b.name)
-    if x ~= y then return x < y end
-    return a.name < b.name
-  end)
+  local every = {}
+  for c in pairs(empty) do every[c] = { 0, 0 } end
+  for _, g in ipairs(all) do for _, c in ipairs(g.cats) do local k = every[c] or { 0, 0 }; every[c] = k; local i = g.inst and 1 or 2; k[i] = k[i] + 1 end end
+  full, first = {}, {}
+  for c, k in pairs(every) do full[#full+1] = c; if k[1] > 0 and k[1] >= k[2] then first[c] = true end end
+  for _, c in ipairs(arrange(full)) do
+    local k = n[c]
+    if k then cats[#cats+1] = { name = c, n = k[1] + k[2], off = lists(c, k[1], k[2]) } end
+  end
   table.insert(cats, 1, { name = NONE, n = none[1] + none[2], off = lists(NONE, none[1], none[2]) })
   local still = cur == NONE
   for _, c in ipairs(cats) do if c.name == cur then still = true end end
@@ -146,6 +178,11 @@ local function rename(c)
   if empty[c] then local e = empty[c]; empty[c] = nil; if not old then empty[s] = e end end
   for _, l in ipairs(both and { ioff } or { off, ioff }) do if l[c] then l[c] = nil; if not old then l[s] = true end end end
   if not both then ops[#ops+1] = { c, s } end
+  if C.own_order() then                                       -- keeps its place
+    local t = {}
+    for k in C.order:gmatch("[^|]+") do if k ~= s or not old then t[#t+1] = k == c and not old and (both and c .. "|" .. s or s) or k end end
+    C.use_order(table.concat(t, "|"))
+  end
   if cur == c then cur = s end
   status = c .. " is now " .. s
   refresh()
@@ -187,7 +224,10 @@ local function save()
     C.set_hidden_cats(ioff, true)
     if next(ioff) then C.set("instmode", 1) end
   end
-  if unsaved() then C.write_view(C.load_list(), "") end
+  if unsaved() then
+    C.set_order(C.order)
+    C.write_view(C.load_list(), "")
+  end
   return true
 end
 
@@ -248,6 +288,17 @@ local function menu_mid()
   run_menu(t, act)
 end
 
+local function menu_sort()
+  local now = sort_now()
+  local t = { { "A to Z", checked = now == 1 }, { "Z to A", checked = now == 2 } }
+  if now == 3 then t[3] = ""; t[4] = { "Your own order", checked = true, off = true } end
+  local n = U.menu(t)
+  if n ~= 1 and n ~= 2 then return end
+  reorder(arranged(n == 1 and "" or "|desc", names()))
+  status = "Categories from " .. t[n][1]
+  refresh()
+end
+
 ---------------------------------------------------------------- columns
 local RH = T.listrow
 local function row_back(x, y, w, on, strong, hot)
@@ -269,14 +320,26 @@ local function column_left(x, y, w, h)
     local on = c.name == cur
     local aim = drag and over and c.name ~= NONE and not (drag.from == MID and c.name == cur)
     if aim then target = c.name end
-    row_back(0, ry, w - 6, on or aim, focus == LEFT and not drag or aim, over and not drag)
+    if lift and c.name == lift.name then U.color(T.line); U.rrect(4, ry, w - 20, RH, T.pick) else      -- its place is empty while it is dragged
+    row_back(0, ry, w - 6, on or aim, focus == LEFT and not drag or aim, over and not drag and not lift)
     local lit = (on and focus == LEFT and not drag or aim) and T.on
     U.text(U.BODY, c.name == NONE and "No category" or c.name, 13, ry, w - 62, RH, 4, lit or (c.name == NONE or not in_picker(c.name, c.off)) and T.dim or T.text)
     U.text(U.SMALL, tostring(c.n), w - 56, ry, 34, RH, 6, lit or T.dim)
-    if U.pressed(0, ry, w - 20, RH) or m.right and U.over(0, ry, w - 20, RH) then show(c.name); focus = LEFT end
+    end
+    if U.pressed(0, ry, w - 20, RH) or m.right and U.over(0, ry, w - 20, RH) then
+      show(c.name); focus = LEFT
+      if m.pressed and c.name ~= NONE then m.from = { col = LEFT, name = c.name } end
+    end
     if m.double and U.over(0, ry, w - 20, RH) and c.name ~= NONE then m.edit = c.name end
   end
-  if drag then                                                -- near the edge the list moves along
+  if lift then                                                -- a line where it would go
+    lift.at = nil
+    if m.x >= x - 30 and m.x < x + w + 30 then
+      lift.at = math.max(2, math.min(#cats + 1, (m.y - U.oy + RH / 2) // RH + 1))
+      U.color(T.accent); U.rrect(6, (lift.at - 1) * RH - 1.5, w - 24, 3, 1.5)
+    end
+  end
+  if drag or lift then                                        -- near the edge the list moves along
     if m.x >= x and m.x < x + w then
       if m.y < y + 26 then U.pos[LEFT] = (U.pos[LEFT] or 0) - 6 elseif m.y > y + h - 26 then U.pos[LEFT] = (U.pos[LEFT] or 0) + 6 end
     end
@@ -383,8 +446,10 @@ local function draw()
   local w3 = W - pad - x3
   target = nil
 
-  U.text(U.TITLE, "Categories", x1 + 4, pad, w1 - 60, T.btnh, 4, T.text)
+  U.text(U.TITLE, "Categories", x1 + 4, pad, w1 - 50 - U.button_w("Sort By"), T.btnh, 4, T.text)
   if U.button("+", x1 + w1 - 34, pad, 34) then m.menu = function() new_cat() end end
+  local ow = U.button_w("Sort By")
+  if U.button("Sort By", x1 + w1 - 40 - ow, pad, ow) then m.menu = menu_sort end
   local bw = show_box(x2 + w2 - 4, pad + T.btnh / 2)
   U.text(U.TITLE, cur == NONE and "No category" or cur, x2 + 4, pad, w2 - bw - 20, T.btnh, 4, T.text)
   local tw = only and 138 or 108
@@ -408,14 +473,22 @@ local function draw()
   local bx2, bx1 = W - pad - second, W - pad - second - 8 - first       -- Windows has Save on the left
   if U.button("Cancel", C.os == "win" and bx2 or bx1, by, cw) then want = "cancel" end
   if U.button("Save", C.os == "win" and bx1 or bx2, by, sw, true) then want = "save" end
-  U.text(U.SMALL, status or (MAC and "Drag plugins to a category. Hold Cmd or Shift to select several, right-click for more." or "Drag plugins to a category. Hold Ctrl or Shift to select several, right-click for more."),
+  U.text(U.SMALL, status or (MAC and "Drag plugins to a category, or a category to another place. Cmd or Shift selects several, right-click for more." or "Drag plugins to a category, or a category to another place. Ctrl or Shift selects several, right-click for more."),
     pad + 4, by, bx1 - pad - 16, T.btnh, 4, T.dim)
 
   -- dragging
-  if m.from and m.down and not drag and math.abs(m.x - m.px) + math.abs(m.y - m.py) > 5 then
-    drag = { from = m.from.col, list = picked(m.from.col) }
-    m.later = nil
-    if #drag.list == 0 then drag = nil; m.from = nil end
+  if m.from and m.down and not drag and not lift and math.abs(m.x - m.px) + math.abs(m.y - m.py) > 5 then
+    if m.from.name then lift = { name = m.from.name }
+    else
+      drag = { from = m.from.col, list = picked(m.from.col) }
+      m.later = nil
+      if #drag.list == 0 then drag = nil; m.from = nil end
+    end
+  end
+  if lift then
+    local w = math.min(200, U.width(U.BODY, lift.name) + 24)
+    U.color(T.accent); U.rrect(m.x + 10, m.y + 6, w, 26, 8)
+    U.text(U.BODY, lift.name, m.x + 22, m.y + 6, w - 22, 26, 4, T.on)
   end
   if drag then
     local s = #drag.list == 1 and drag.list[1].name or plural(#drag.list, "plugin")
@@ -425,7 +498,16 @@ local function draw()
     U.text(U.BODY, verb .. s, m.x + 22, m.y + 6, w - 22, 26, 4, target and T.on or T.text)
   end
   if m.released then
-    if drag then
+    if lift then
+      local t, to = {}, lift.at
+      for i, c in ipairs(cats) do
+        if i == to then t[#t+1] = lift.name end
+        if c.name ~= NONE and c.name ~= lift.name then t[#t+1] = c.name end
+      end
+      if to == #cats + 1 then t[#t+1] = lift.name end
+      if to and not same(t, names()) then reorder(t); status = "Moved " .. lift.name; refresh() end
+      lift = nil
+    elseif drag then
       local d, to = drag, target
       drag = nil
       if to == NONE then drop(d.list, cur)

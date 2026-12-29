@@ -28,6 +28,7 @@ Categories are the ones REAPER has for your plugins. Instruments share one categ
 - **User folders**: Settings → FX Categories → Include User Folders shows the folders of REAPER's FX browser as categories, smart folders too. Turn off Include REAPER Categories to have only your folders, plugins outside of them are under Other. Plugins you put into a folder yourself are shown even when their format or Built-in plugins is off. **Show Folders** at the bottom right of the picker switches between the two at any time, Settings can hide it. Folders themselves are edited in REAPER's FX browser, FX chains in them are not shown
 - **Manage categories**: Settings → FX Categories → Manage, or Extensions → Plugin Picker → Manage categories. Left the categories, in the middle the plugins of the selected one, right all plugins with a search field
   - Drag plugins from the right into the middle, or onto any category. Drag them out of the middle to remove or move them
+  - Drag a category up or down to change its place in the picker and on Stream Deck. **Sort By** puts them back in the order of the alphabet, A to Z or Z to A. REAPER's FX browser keeps its own order
   - Hold Cmd (Ctrl on Windows and Linux) or Shift to select several
   - **Show in Picker** above the plugins switches the selected category on or off in the picker. Instruments is always there until instruments have categories of their own
   - Right-click a category to rename or delete it, or to make a new one. Right-click plugins to add, move or remove them

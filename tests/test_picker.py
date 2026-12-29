@@ -241,6 +241,26 @@ assert [fm(),fm(vst2='1'),fm(vst3='0',vst2='1'),fm(vst3i='0'),fm(vst3='0',vst3i=
 q=inst(vst2='1'); q.fx=IG; q.ext['page']='plugins'; q.run('PluginPicker_Settings.lua'); q.step(3); assert q.sees('VST3i') and q.sees('VSTi') and found(q)==4; q.shot('/tmp/formats.png')
 def flip(l): q.step(2); x,y=q.at(l); q.click(q.win[1]-60,y); q.step(3)
 flip('VST3'); assert (q.ext['vst3'],q.ext['vst3i'])==('0','1') and found(q)==3; flip('VST2'); assert (q.ext['vst2'],q.ext['vst2i'])==('0','1') and found(q)==2; flip('VSTi'); flip('VST3i'); assert (q.ext['vst3i'],q.ext['vst2i'])==('0','0') and found(q)==0
+def mi(system='macOS-arm64',page='instruments',**ext): q=inst(instcats='1',**ext); q.system=system; q.ext['page']=page; q.run('PluginPicker_Categories.lua'); q.step(4); return q
+# the order of the categories: dragged in Manage, or from the alphabet
+def left(q): return [t for t,x,y in sorted((w for w in q.words[-1] if w[1]<150*q.scale and 60*q.scale<w[2]<590*q.scale),key=lambda w:w[2]) if t!='No category']
+def bar(v): return [c for c in v['cats']['inst']+v['cats']['fx'] if c]
+def row(q,l,d=0): x,y=q.at(l,cat=True); return x,y+d
+def sort(q,l): q.pick(l); q.hit('Sort By'); q.step(2)
+q=mi('macOS-arm64',''); assert left(q)==['Drums','MIDI','Sampler','Synth','EQ','Instrument'] or left(q)==['Drums','Instrument','MIDI','Sampler','Synth','EQ'],left(q)
+q.drag('EQ',row(q,'Drums',-8),shot='/tmp/order.png'); assert left(q)[:2]==['EQ','Drums'] and q.sees('Moved EQ') and not q.ext.get('catorder'); q.drag('Synth',row(q,'MIDI',9)); assert left(q).index('Synth')==left(q).index('MIDI')+1
+q.hit('Save'); assert q.ext['catorder'].startswith('EQ|Drums') and bar(read_view(D+'view.tsv'))==['EQ','Drums','MIDI','Synth','Sampler','Other'],(q.ext['catorder'],bar(read_view(D+'view.tsv'))); assert bar(look(q))==['EQ','Drums','MIDI','Synth','Sampler','Other']
+# a category that is new since then, and a folder, come after the one before them in the alphabet
+open(TAGS,'a').write('no.vst3=Echo\n'); v=look(q); assert bar(v)==['EQ','Drums','Echo','MIDI','Synth','Sampler','Other'],bar(v)
+# instruments only: the effects stay where they are; back to the alphabet there leaves the order of the effects
+q.ext['page']='instruments'; q.run('PluginPicker_Categories.lua'); q.step(4); sort(q,'Z to A'); assert q.lastmenu.endswith('!Your own order') and q.sees('Categories from Z to A'); assert [c for c in left(q) if c!='Instrument']==['Synth','Sampler','MIDI','Drums']; sort(q,'A to Z'); assert '!Z to A' in q.lastmenu; q.hit('Save'); assert bar(look(q))==['EQ','Drums','Echo','MIDI','Sampler','Synth','Other'],bar(look(q))
+# rename keeps the place, and the menu brings the alphabet back for all
+q.ext['page']=''; q.run('PluginPicker_Categories.lua'); q.step(4); at=left(q).index('EQ'); q.inp='Zeta'; q.pick('Rename…'); q.hit('EQ',cat=True,btn=2); q.step(2); assert left(q).index('Zeta')==at; sort(q,'A to Z'); q.hit('Save'); assert q.ext['catorder']=='' and bar(look(q))==['Drums','MIDI','Sampler','Synth','Other','Echo','Zeta'],bar(look(q))
+q.run('PluginPicker_Categories.lua'); q.step(4); sort(q,'Z to A'); q.hit('Save'); assert q.ext['catorder']=='|desc' and bar(look(q))==['Synth','Sampler','MIDI','Drums','Other','Zeta','Echo']
+q.run('PluginPicker_Categories.lua'); q.step(4); q.drag('Synth',(600,300)); assert left(q)[0]=='Synth' and q.ext['catorder']=='|desc'; q.keys=[27]; q.step(2); assert q.dead      # let go elsewhere: nothing happens
+# instruments in one category: the same for the effects
+q=inst(); q.run('PluginPicker_Categories.lua'); q.step(4); q.drag('MIDI',row(q,'EQ',-8)); q.hit('Save'); assert bar(look(q))==['Instruments','MIDI','EQ','Other']
+for sy in ('Win64','Other'): q=mi(sy,''); q.shot('/tmp/order_%s.png'%sy)
 # which category it opens with, and whether All is there. What is gone or empty is sorted out by the extension
 def opts(v): return v['opt']['home'],v['opt']['noall']
 assert opts(look(inst()))==('all','0') and opts(look(inst(home='fav',showall='0')))==('fav','1')
@@ -264,7 +284,6 @@ for sy,heavy in (('macOS-arm64','Lato Bold'),('Win64','Lato'),('Other','Lato')):
     q.ext['font']='Gone'; q.ext['page']='picker'; q.run('PluginPicker_Settings.lua'); q.step(3); assert q.fonts[1]==usual; down(q); q.hit('Choose…'); q.type('defa'); q.hit('Default'); assert q.ext['font']==''; q.keys=[13]; q.step(2); q.keys=[27]; q.step(2)
 Sim.r_PluginPicker_Fonts,f=None,Sim.r_PluginPicker_Fonts; q=inst(font='Lato'); q.ext['page']='picker'; q.run('PluginPicker_Settings.lua'); q.step(3); down(q); assert any('Restart REAPER' in w[0] for w in q.words[-1]); q.hit('Choose…'); assert q.sees('Preview size'); Sim.r_PluginPicker_Fonts=f      # new scripts, extension not loaded yet
 # Manage from there: instruments only. A category effects have too keeps them
-def mi(system='macOS-arm64',page='instruments',**ext): q=inst(instcats='1',**ext); q.system=system; q.ext['page']=page; q.run('PluginPicker_Categories.lua'); q.step(4); return q
 for system in ('macOS-arm64','Win64','Other'):
     q=mi(system); assert q.sees('All instruments') and not q.sees('Ef') and not q.sees('EQ') and q.sees('Tagless') and q.sees('Drums'); q.hit('Drums',cat=True); q.drag('Tagless',(400,400),shot='/tmp/minst_%s.png'%system[:3]); assert q.sees('Added to Drums: 1 plugin')
     q.hit('Save'); assert 'tagless.vst3=Drums' in tags() and q.cmds[-1].endswith('Settings.lua')

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.9.0
+
+- Your own order of the categories, for effects and instruments: in Manage, hold a category and drag it to another place. The picker and Stream Deck follow
+- Sort By next to + puts the categories back in the order of the alphabet, from A to Z or from Z to A
+
 ## 1.8.1
 
 - Tidier Settings: only the settings themselves, explanations show when the mouse rests on one. What opens and closes the picker is in one place, Manage is above the long lists, Previews begins with Capture
