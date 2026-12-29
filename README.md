@@ -31,5 +31,3 @@ Bugs and ideas: [Issues](https://github.com/crash2032/rea-plugin-picker/issues).
 ## License
 
 © 2026 Abyss Sound Studio. The code is under the [MIT license](LICENSE), third-party code is listed in [THIRD_PARTY.md](THIRD_PARTY.md).
-
-Abyss Sound Studio® is a registered trademark. The name and logo are not covered by the MIT license.
