@@ -13,6 +13,7 @@ r.RecursiveCreateDirectory(C.thumbs, 0)
 ---------------------------------------------------------------- settings
 C.defaults = {
   vst3 = 1, clap = 0, au = 0, vst2 = 0, js = 0, stock = 0,
+  vst3i = 1, vst2i = 0,                     -- instruments of these two formats; until they are set, vst3 and vst2 count
   mono = 1,          -- hide mono twins when a stereo version exists
   thumb = 120,       -- thumbnail width, points
   resident = 1,      -- read the previews into memory when REAPER starts
@@ -20,9 +21,10 @@ C.defaults = {
   names = 0,         -- plugin names under the thumbnails
   crop = C.os == "mac" and 54 or 27,        -- points cut from the top of a captured window (on macOS it includes the title bar)
   catmode = 0,                              -- categories to show in the picker: 0 all, 1 without the ones switched off
-  instcats = 0,                             -- 1: instruments have categories too, next to "Instruments", which always holds all of them
+  instcats = 0,                             -- 1: the picker shows the categories of instruments in place of "Instruments"
   instmode = 0,                             -- the same as catmode, for the categories of instruments
   folders = 0,                              -- 1: the folders of REAPER's FX browser are categories too
+  showall = 1,                              -- "All" among the categories
   switch = 1,                               -- a button in the picker that switches between folders and categories
   native = 1,                               -- with folders: 0 leaves out REAPER's own categories
   midiin = 1,                               -- an instrument added to a track: 0 leaves its input, 1 all MIDI inputs, 2 also arms it, 3 arms it whenever it is selected
@@ -36,6 +38,9 @@ C.cfg = {}
 function C.load_cfg()
   for k, d in pairs(C.defaults) do C.cfg[k] = tonumber(r.GetExtState("PluginPicker", k)) or d end
   if r.GetExtState("PluginPicker", "notrackinst") == "" then C.cfg.notrackinst = C.cfg.notrack end      -- one setting up to 1.5.3
+  for _, k in ipairs({ "vst3", "vst2" }) do      -- the same up to 1.7.0
+    if r.GetExtState("PluginPicker", k .. "i") == "" then C.cfg[k .. "i"] = C.cfg[k] end
+  end
 end
 function C.new_track(p) return C.cfg[p.inst and "notrackinst" or "notrack"] == 1 end      -- with no track selected
 function C.set(k, v)
@@ -43,6 +48,9 @@ function C.set(k, v)
   r.SetExtState("PluginPicker", k, tostring(v), true)
 end
 C.load_cfg()
+-- The category the picker opens with: "all", "fav", "recent" or the name of one.
+function C.home() local s = r.GetExtState("PluginPicker", "home"); return s ~= "" and s or "all" end
+function C.set_home(s) r.SetExtState("PluginPicker", "home", s, true) end
 -- The font of the picker and of its windows: a family of the system, "" for the usual one.
 function C.font() return r.GetExtState("PluginPicker", "font") end
 function C.set_font(s) r.SetExtState("PluginPicker", "font", s, true) end
@@ -400,7 +408,7 @@ end
 function C.load_list()
   C.load_db()
   local cfg, byuid, list = C.cfg, {}, {}
-  local found, folders = collect(function(p) return cfg[p.fmt] == 1 and (not p.stock or cfg.stock == 1) end)
+  local found, folders = collect(function(p) return (p.inst and cfg[p.fmt .. "i"] or cfg[p.fmt]) == 1 and (not p.stock or cfg.stock == 1) end)
   local put = {}                                    -- folders of all versions of a plugin together
   for _, p in ipairs(found) do
     for k in pairs(p.put or {}) do put[p.uid] = put[p.uid] or {}; put[p.uid][k] = true end
@@ -415,8 +423,10 @@ function C.load_list()
     end
   end
   local spelled = { [C.lower(C.INST)] = C.INST, [C.lower(C.OTHER)] = C.OTHER }
+  local sorted = false                             -- instruments have categories, and at least one of them is in one
   for _, p in ipairs(list) do
     p.own = categorize(p)
+    if p.inst and cfg.instcats == 1 and p.own[2] then sorted = true end
     for _, c in ipairs(p.own) do spelled[C.lower(c)] = spelled[C.lower(c)] or c end
   end
   for _, f in ipairs(folders) do                    -- a folder and a category of the same name are one
@@ -428,6 +438,7 @@ function C.load_list()
     p.dirs = {}
     for k, f in ipairs(folders) do if put[p.uid] and put[p.uid][k] then t[#t+1] = f.name; p.dirs[f.name] = true end end
     p.cats = split(table.concat(t, "|"))
+    if sorted and p.inst and not p.cats[2] then p.cats[2] = C.OTHER end
     if #p.cats == 0 then p.cats = { C.OTHER } end
     p.kind = p.tag and p.tag:gsub("|", " ") or ""   -- an instrument is still found by typing "synth"
     p.search = C.lower(p.disp .. " " .. p.vendor .. " " .. table.concat(p.cats, " "))
@@ -448,13 +459,13 @@ C.VIEW = C.data .. "/view.tsv"
 function C.of_inst(p, c)
   return p.inst and (c == C.INST or C.cfg.instcats == 1 and not p.dirs[c])
 end
-function C.write_view(list, target, state)
-  local out = {}
-  local function clean(s) return (tostring(s):gsub("[\t\r\n]", " ")) end
-  local function opt(k, v) out[#out+1] = "O\t" .. k .. "\t" .. clean(v) end
+-- The categories of the picker: { inst =, fx =: the ones it shows, allinst =, allfx =: what a right-click offers,
+-- n =: category -> how many instruments and other plugins show it, missing =: plugins without a picture, off =, ioff = }
+function C.shown_cats(list)
   local offer, inst, fx, all, allinst, missing = {}, {}, {}, {}, {}, 0
   local off, ioff = C.cfg.catmode == 1 and C.hidden_cats() or {}, C.cfg.instmode == 1 and C.hidden_cats(true) or {}
   local n = {}                                     -- category -> how many instruments and other plugins show it
+  local whole = true                               -- "Instruments" is there: until instruments have categories of their own
   for _, p in ipairs(list) do
     for _, c in ipairs(p.own) do                   -- what a right-click offers: not the folders, REAPER keeps those
       local i = C.cfg.instcats == 1 and p.inst
@@ -463,6 +474,7 @@ function C.write_view(list, target, state)
     end
     for _, c in ipairs(p.cats) do
       local i = C.of_inst(p, c)
+      if i and c ~= C.INST then whole = false end
       if p.mem.hidden ~= 1 and (c == C.INST or not (i and ioff or off)[c]) then
         n[c] = n[c] or { 0, 0 }
         n[c][i and 1 or 2] = n[c][i and 1 or 2] + 1
@@ -471,20 +483,30 @@ function C.write_view(list, target, state)
     if p.mem.hidden ~= 1 and not p.has and p.mem.status ~= "failed" and p.mem.status ~= "crashed" then missing = missing + 1 end
   end
   if not offer["f " .. C.OTHER] then all[#all+1] = C.OTHER end
-  if #allinst == 0 then allinst[1] = C.INST end
+  if whole then allinst = { C.INST } elseif not offer["i " .. C.OTHER] then allinst[#allinst+1] = C.OTHER end
   for c, k in pairs(n) do if c ~= C.INST then table.insert(k[1] > 0 and k[1] >= k[2] and inst or fx, c) end end      -- a name both have is there once
   table.sort(inst, C.before); table.sort(fx, C.before); table.sort(all, C.before); table.sort(allinst, C.before)
-  if n[C.INST] then table.insert(inst, 1, C.INST) end
+  if whole and n[C.INST] then table.insert(inst, 1, C.INST) end
+  return { inst = inst, fx = fx, allinst = allinst, allfx = all, n = n, missing = missing, off = off, ioff = ioff }
+end
+function C.write_view(list, target, state)
+  local out = {}
+  local function clean(s) return (tostring(s):gsub("[\t\r\n]", " ")) end
+  local function opt(k, v) out[#out+1] = "O\t" .. k .. "\t" .. clean(v) end
+  local shown = C.shown_cats(list)
+  local n, off, ioff = shown.n, shown.off, shown.ioff
   for _, k in ipairs({ "thumb", "crop", "dim", "names", "blur" }) do opt(k, C.cfg[k]) end
-  opt("missing", missing)
+  opt("missing", shown.missing)
   opt("target", target)
   opt("switch", C.switch_label())
   opt("font", C.font())
+  opt("home", C.home())
+  opt("noall", 1 - C.cfg.showall)
   for k, v in pairs(state or {}) do opt(k, v) end
-  out[#out+1] = "C\tinst\t" .. clean(table.concat(inst, "|"))
-  out[#out+1] = "C\tfx\t" .. clean(table.concat(fx, "|"))
-  out[#out+1] = "C\tallinst\t" .. clean(table.concat(allinst, "|"))
-  out[#out+1] = "C\tallfx\t" .. clean(table.concat(all, "|"))
+  out[#out+1] = "C\tinst\t" .. clean(table.concat(shown.inst, "|"))
+  out[#out+1] = "C\tfx\t" .. clean(table.concat(shown.fx, "|"))
+  out[#out+1] = "C\tallinst\t" .. clean(table.concat(shown.allinst, "|"))
+  out[#out+1] = "C\tallfx\t" .. clean(table.concat(shown.allfx, "|"))
   local order = {}
   for i, p in ipairs(list) do order[i] = p end
   table.sort(order, function(a, b)

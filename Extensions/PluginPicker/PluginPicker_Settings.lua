@@ -6,11 +6,11 @@ local U, r, cfg = C.ui(), reaper, C.cfg
 local T = U.T
 if r.set_action_options then r.set_action_options(1) end
 local PIC, LOGO, ICONS, PAGE, FONTS = 1, 2, 3, 10, 14
-local list, info, sample, cats, icats, stale
+local list, info, sample, cats, icats, stale, shown
 
 local function reload()
   list = C.load_list()
-  stale = nil
+  stale, shown = nil, nil
   info = { all = #list, has = 0, failed = 0 }
   sample = nil
   local n, k = {}, {}                        -- plugins per category: effects and folders, instruments
@@ -36,7 +36,7 @@ local function reload()
 end
 local changed
 local function sources() reload(); changed() end
-function changed() stale = true end           -- the list for Stream Deck and for the next opening follows when the window closes
+function changed() stale, shown = true, nil end           -- the list for Stream Deck and for the next opening follows when the window closes
 
 local quit
 local function leave(script) quit = script end
@@ -44,11 +44,13 @@ local function leave(script) quit = script end
 ---------------------------------------------------------------- pages
 local page, fonts = {}, nil                         -- fonts: the list to choose from is open
 function page.plugins(x, y, w)
-  local rows = { { label = "VST3", toggle = "vst3", after = reload }, { label = "CLAP", toggle = "clap", after = reload } }
+  local function keep(k) return function() C.set(k, cfg[k]); reload() end end      -- from now on two settings
+  local rows = { { label = "VST3", toggle = "vst3", after = keep("vst3i") }, { label = "VST3i", toggle = "vst3i", after = reload }, { label = "CLAP", toggle = "clap", after = reload } }
   if C.os == "mac" then rows[#rows+1] = { label = "Audio Units", toggle = "au", after = reload } end
-  rows[#rows+1] = { label = "VST2", toggle = "vst2", after = reload }
+  rows[#rows+1] = { label = "VST2", toggle = "vst2", after = keep("vst2i") }
+  rows[#rows+1] = { label = "VSTi", toggle = "vst2i", after = reload }
   rows[#rows+1] = { label = "JSFX", toggle = "js", after = reload }
-  y = U.group(x, y, w, "Formats", rows, "A plugin installed in several formats is shown once, in the first of these that is on.")
+  y = U.group(x, y, w, "Formats", rows, "VST3i and VSTi are instruments, CLAP " .. (C.os == "mac" and "and Audio Units have" or "has") .. " both. A plugin installed in several formats is shown once, in the first of these that is on.")
   return U.group(x, y, w, nil, {
     { label = "Built-in plugins", sub = "The ones that come with the system and with REAPER", toggle = "stock", after = reload },
     { label = "Hide mono versions", sub = "When there is a stereo version of the same plugin", toggle = "mono", after = reload },
@@ -79,6 +81,20 @@ function page.picker(x, y, w)
     { label = "Plugin names under the thumbnails", toggle = "names" },
     { label = "Close when clicking outside the picker", toggle = "blur" },
   })
+  -- the category it opens with. One that is gone or switched off gives way to All, or to the first one that is there
+  if not shown then
+    shown = { keys = { "fav", "recent" }, names = { "Favorites", "Recent" } }
+    local c = C.shown_cats(list)
+    if cfg.showall == 1 then table.insert(shown.keys, 1, "all"); table.insert(shown.names, 1, "All") end
+    shown.first = cfg.showall == 1 and "all" or c.inst[1] or c.fx[1] or "fav"
+    for _, l in ipairs({ c.inst, c.fx }) do for _, k in ipairs(l) do shown.keys[#shown.keys+1] = k; shown.names[#shown.names+1] = k end end
+  end
+  local home, first = nil, 1
+  for i, k in ipairs(shown.keys) do if k == C.home() then home = i end; if k == shown.first then first = i end end
+  y = U.group(x, y, w, "Categories", {
+    { label = "Show All", sub = "The category with every plugin. Without it, search still finds them all", toggle = "showall", after = changed },
+    { label = "Open with", sub = "Esc goes back to it", choice = { get = function() return (home or first) - 1 end, set = function(i) C.set_home(shown.keys[i + 1]) end }, names = shown.names, after = changed },
+  }, (C.home() == "fav" or C.home() == "recent") and "While there are none, the picker opens with " .. (shown.first == "all" and "All" or shown.first) .. "." or nil)
   return U.group(x, y, w, nil, {
     { label = "Open picker", sub = "For a shortcut: Actions → Show action list → Plugin Picker: Open", button = "Open", fn = function() leave("PluginPicker.lua") end },
   })
@@ -114,7 +130,7 @@ function page.categories(x, y, w)
   rows[#rows+1] = { label = "Button for folders in the picker", sub = "Bottom right: switches between your folders and REAPER's categories. It is there when you have folders", toggle = "switch", after = changed }
   y = U.group(x, y, w, "Categories in the picker", rows, cfg.folders == 1 and "Plugins you put into a folder yourself are shown even when their format or Built-in plugins is off." or nil)
   if cfg.catmode == 1 then
-    y = switches(x, y, w, cats, false, "Instruments is always there when you have any. A new category or folder in REAPER is shown until you switch it off.")
+    y = switches(x, y, w, cats, false, (cfg.instcats == 0 and "Instruments is always there when you have any. " or "") .. "A new category or folder in REAPER is shown until you switch it off.")
   end
   return U.group(x, y, w, "Categories of REAPER", {
     { label = "Manage categories", sub = "Choose which plugins are in which category. Applies to all of REAPER, its FX browser too.", button = "Manage…",
@@ -124,11 +140,11 @@ end
 
 function page.instruments(x, y, w)
   local rows = {
-    { label = "Categories for instruments", sub = "Synths, samplers, drums and so on, next to Instruments", toggle = "instcats", after = sources },
+    { label = "Categories for instruments", sub = "Synths, samplers, drums and so on in place of Instruments", toggle = "instcats", after = sources },
   }
   if cfg.instcats == 0 then return U.group(x, y, w, "Instruments in the picker", rows) end
   local only = cfg.folders == 1 and cfg.native == 0
-  rows[2] = { label = "Show", sub = "Instruments always shows every instrument", choice = "instmode", names = { "All categories", "Only selected" }, after = changed }
+  rows[2] = { label = "Show", choice = "instmode", names = { "All categories", "Only selected" }, after = changed }
   y = U.group(x, y, w, "Instruments in the picker", rows, only and "The picker shows your folders at the moment, so REAPER's categories are not there. Settings → FX Categories → Include REAPER categories brings them back."
     or #icats == 0 and "REAPER has no categories for your instruments yet. Manage makes them." or nil)
   if cfg.instmode == 1 and #icats > 0 then y = switches(x, y, w, icats, true, "A new category in REAPER is shown until you switch it off.") end

@@ -46,9 +46,25 @@ static void emit(NSString *fmt, ...)
 @property NSMutableDictionary<NSString *, NSString *> *opt;
 @property NSArray<NSString *> *instCats, *fxCats, *allInst, *allFx;
 - (double)num:(NSString *)k;
+- (BOOL)offers:(NSString *)k;                    // there is such a name below the plugins
+- (NSString *)home;                              // the category the picker opens with, and Esc goes back to
 @end
 @implementation PPData
 - (double)num:(NSString *)k { return _opt[k].doubleValue; }
+- (BOOL)offers:(NSString *)k
+{
+  if ([k isEqual:@"all"]) return ![self num:@"noall"];
+  const BOOL fav = [k isEqual:@"fav"], hid = [k isEqual:@"hidden"];
+  if (fav || hid || [k isEqual:@"recent"]) { for (PPItem *p in _items) if (hid ? p.hidden : !p.hidden && (fav ? p.fav : p.last > 0)) return YES; return NO; }
+  return [_instCats containsObject:k] || [_fxCats containsObject:k];
+}
+- (NSString *)home
+{
+  NSString *h = _opt[@"home"];
+  if (h.length && [self offers:h]) return h;
+  if ([self offers:@"all"]) return @"all";
+  return _instCats.firstObject ?: _fxCats.firstObject ?: [self offers:@"fav"] ? @"fav" : [self offers:@"recent"] ? @"recent" : @"all";
+}
 + (PPData *)read:(NSString *)path
 {
   NSString *s = [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:nil];
@@ -404,7 +420,8 @@ static NSWindow *g_main;
   NSDictionary *title = @{ @"all": @"All", @"fav": @"Favorites", @"recent": @"Recent", @"hidden": @"Hidden" };
   int fav = 0, rec = 0, hid = 0;
   for (PPItem *p in d.items) { if (p.hidden) hid++; else { fav += p.fav; rec += p.last > 0; } }
-  NSMutableArray *every = [NSMutableArray arrayWithObject:@"all"];       // All, Instruments, the effects, then the personal lists
+  NSMutableArray *every = [NSMutableArray array];       // All, Instruments, the effects, then the personal lists
+  if ([d offers:@"all"]) [every addObject:@"all"];
   [every addObjectsFromArray:d.instCats ?: @[]]; [every addObjectsFromArray:d.fxCats ?: @[]];
   if (fav) [every addObject:@"fav"]; if (rec) [every addObject:@"recent"]; if (hid) [every addObject:@"hidden"];
   NSFont *nf = uiFont(16, NSFontWeightRegular), *bf = uiFont(25, NSFontWeightMedium);
@@ -503,7 +520,8 @@ static int score(PPItem *p, NSString *q)
 - (void)setUp
 {
   self.wantsLayer = YES;
-  _filter = _data.opt[@"filter"] ?: @"all"; _query = _data.opt[@"query"] ?: @""; _latin = latinKeys(_query.lowercaseString);
+  _filter = _data.opt[@"filter"]; if (!_filter || ![_data offers:_filter]) _filter = _data.home;
+  _query = _data.opt[@"query"] ?: @""; _latin = latinKeys(_query.lowercaseString);
   _thumb = MAX(60, MIN(240, [_data num:@"thumb"])); _pinch = 1;
   const NSRect b = self.bounds;
   _scroll = [[PPScroll alloc] initWithFrame:b];
@@ -1003,7 +1021,7 @@ static int score(PPItem *p, NSString *q)
 }
 - (void)choose:(NSString *)cat
 {
-  if ([cat isEqual:_filter] && !_query.length && ![cat isEqual:@"all"]) cat = @"all";
+  if ([cat isEqual:_filter] && !_query.length && ![cat isEqual:@"all"]) cat = _data.home;
   _filter = cat; _query = @""; _latin = @"";
   [self layoutAll:YES keep:NO];
 }
@@ -1046,7 +1064,7 @@ static int score(PPItem *p, NSString *q)
   const unichar k = c.length ? [c characterAtIndex:0] : 0;
   const double page = _scroll.contentView.bounds.size.width * .85, x = _scroll.contentView.bounds.origin.x, maxX = MAX(0, _doc.frame.size.width - _scroll.contentView.bounds.size.width);
   switch (k) {
-    case 27: if (_query.length) [self type:@""]; else if (![_filter isEqual:@"all"]) [self choose:@"all"]; else emit(@"close"); return;
+    case 27: if (_query.length) [self type:@""]; else if (![_filter isEqual:_data.home]) [self choose:_data.home]; else emit(@"close"); return;
     case 13: case 3: { PPItem *p = _hover ?: _sel; if (p) emit(@"add\t%@\t%d", p.uid, (f & NSEventModifierFlagShift) != 0); return; }
     case 127: if (_query.length) [self type:f & (NSEventModifierFlagCommand | NSEventModifierFlagOption) ? @"" : [_query substringToIndex:[_query rangeOfComposedCharacterSequenceAtIndex:_query.length - 1].location]]; return;
     case NSLeftArrowFunctionKey: [self step:-1 :0]; return;
@@ -1186,8 +1204,7 @@ bool PPViewRefresh(const char *file)
   }
   for (PPItem *o in r.data.items) if (o.tile) quiet(^{ [o.tile removeFromSuperlayer]; });
   r.data = d;
-  NSArray *own = @[ @"all", @"fav", @"recent", @"hidden" ];
-  if (![own containsObject:r.filter] && ![d.instCats containsObject:r.filter] && ![d.fxCats containsObject:r.filter]) r.filter = @"all";      // the category is gone
+  if (![d offers:r.filter]) r.filter = d.home;      // the category is gone
   [r texts];
   [r layoutAll:YES keep:YES];
   return true;

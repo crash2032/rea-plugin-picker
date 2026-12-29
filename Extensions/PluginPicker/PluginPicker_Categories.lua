@@ -33,7 +33,7 @@ local function mine(g) return g.inst or not only end
 local function lists(c, inst, fx)
   local t, new = {}, inst + fx == 0
   if fx > 0 or new and not only then t[1] = off end
-  if C.cfg.instcats == 1 and c ~= NONE and not C.just_inst(c) and (inst > 0 or new) then t[#t+1] = ioff end
+  if C.cfg.instcats == 1 and (c == NONE or not C.just_inst(c)) and (inst > 0 or new) then t[#t+1] = ioff end
   return t
 end
 local function in_picker(c, t)
@@ -363,9 +363,9 @@ end
 local function show_box(xr, yc)
   local l = {}
   for _, k in ipairs(cats) do if k.name == cur then l = k.off end end
-  local c, on, fixed = cur == NONE and C.OTHER or cur, in_picker(cur, l), #l == 0      -- fixed: instruments that are under Instruments, always
+  local c, on, fixed = cur == NONE and C.OTHER or cur, in_picker(cur, l), #l == 0      -- fixed: instruments that are under one name, always
   local hit, w = U.checkbox("Show in Picker", on, xr, yc, fixed)
-  if hit and fixed then status = "Only instruments here. The picker always shows them under Instruments."
+  if hit and fixed then status = "Only instruments here. The picker shows them under " .. (C.cfg.instcats == 1 and C.OTHER or C.INST) .. "."
   elseif hit then
     for _, t in ipairs(l) do t[c] = on or nil end
     status = c .. (on and " is hidden in the picker. Its plugins stay under All." or " is shown in the picker.")

@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.8.0
+
+- With "Categories for instruments" on, the picker shows them in place of Instruments. Instruments without a category are under Other, Settings → Instrument Categories → Only selected can hide it
+- Settings → Plugins: VST3i and VSTi are switched separately from VST3 and VST2. After the update they are set like VST3 and VST2 were
+- Settings → Picker → Categories: choose the category the picker opens with, for example Favorites or Recent, and switch All off if you do not need it. Search still finds every plugin
+- Very tall fonts are no longer cut off in the windows
+
 ## 1.7.0
 
 - Choose the font of the picker and of its windows from the fonts of your system: Settings → Picker → Appearance → Font. Default is the one it had so far

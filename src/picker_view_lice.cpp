@@ -385,6 +385,17 @@ struct Data {
   std::vector<ItemP> items; std::map<str, str> opt; std::vector<str> inst, fx, allInst, allFx;
   double num(const char *k) const { auto i = opt.find(k); return i == opt.end() ? 0 : atof(i->second.c_str()); }
   str text(const char *k) const { auto i = opt.find(k); return i == opt.end() ? str() : i->second; }
+  bool offers(const str &k) const                              // there is such a name below the plugins
+  {
+    if (k == "all") return num("noall") == 0;
+    if (k == "fav" || k == "recent" || k == "hidden") { for (const ItemP &p : items) if (k == "hidden" ? p->hidden : !p->hidden && (k == "fav" ? p->fav : p->last > 0)) return true; return false; }
+    return std::find(inst.begin(), inst.end(), k) != inst.end() || std::find(fx.begin(), fx.end(), k) != fx.end();
+  }
+  str home() const                                              // the category the picker opens with, and Esc goes back to
+  {
+    const str h = text("home"); if (!h.empty() && offers(h)) return h;
+    return offers("all") ? "all" : !inst.empty() ? inst[0] : !fx.empty() ? fx[0] : offers("fav") ? "fav" : offers("recent") ? "recent" : "all";
+  }
 };
 static bool readData(const char *path, Data &d)
 {
@@ -660,7 +671,7 @@ static void buildStrip(bool animated)
 {
   View &v = *g_v; int fav = 0, rec = 0, hid = 0;
   for (ItemP &p : v.data.items) { if (p->hidden) hid++; else { fav += p->fav; rec += p->last > 0; } }
-  std::vector<std::pair<str, str>> every = { { "all", "All" } };
+  std::vector<std::pair<str, str>> every; if (v.data.offers("all")) every.push_back({ "all", "All" });
   for (const str &c : v.data.inst) every.push_back({ c, c });
   for (const str &c : v.data.fx) every.push_back({ c, c });
   if (fav) every.push_back({ "fav", "Favorites" });
@@ -780,7 +791,7 @@ static void layoutAll(bool animated, bool keep)
   if (v.sel) lift(v.sel, false);
   paintStrip(); v.dirty = true; wake();
 }
-static void choose(str cat) { View &v = *g_v; if (cat == v.filter && v.query.empty() && cat != "all") cat = "all"; v.filter = cat; v.query = v.latin = ""; layoutAll(true, false); }
+static void choose(str cat) { View &v = *g_v; if (cat == v.filter && v.query.empty() && cat != "all") cat = v.data.home(); v.filter = cat; v.query = v.latin = ""; layoutAll(true, false); }
 static void type(const str &q) { View &v = *g_v; v.query = q; v.latin = latinKeys(lower(q)); layoutAll(true, false); }
 
 // ---- scrolling
@@ -1114,7 +1125,7 @@ static void key(int vk, int ch)
   View &v = *g_v; if (v.closing || v.dragged) return;
   const bool ctrl = ctrlDown(), alt = altDown(); const double page = v.W * .85, x = v.scroll.to;
   switch (vk) {
-    case VK_ESCAPE: if (!v.query.empty()) type(""); else if (v.filter != "all") choose("all"); else emit("close"); return;
+    case VK_ESCAPE: if (!v.query.empty()) type(""); else if (v.filter != v.data.home()) choose(v.data.home()); else emit("close"); return;
     case VK_RETURN: { ItemP p = v.hover ? v.hover : v.sel; if (p) emit("add\t%s\t%d", p->uid.c_str(), (int)shiftDown()); return; }
     case VK_BACK: if (!v.query.empty()) { str q = v.query; if (ctrl || alt) q = ""; else { size_t n = q.size() - 1; while (n > 0 && ((unsigned char)q[n] & 0xC0) == 0x80) n--; q.resize(n); } type(q); } return;
     case VK_LEFT: step(-1, 0); return; case VK_RIGHT: step(1, 0); return; case VK_UP: step(0, -1); return; case VK_DOWN: step(0, 1); return;
@@ -1239,7 +1250,7 @@ bool PPViewOpen(const char *file)
   RECT r; GetClientRect(g_main, &r); v.W = std::max(320, (int)(r.right - r.left)); v.H = std::max(240, (int)abs((int)(r.bottom - r.top)));
   POINT p = { 0, 0 }; ClientToScreen(g_main, &p); r.left = p.x; r.top = p.y; r.right = p.x + v.W; r.bottom = p.y + v.H;
   grab(v, r);
-  const str f = v.data.text("filter"); if (!f.empty()) v.filter = f;
+  v.filter = v.data.text("filter"); if (v.filter.empty() || !v.data.offers(v.filter)) v.filter = v.data.home();
   v.query = v.data.text("query"); v.latin = latinKeys(lower(v.query)); v.target = v.data.text("target");
   v.thumb = std::max(60., std::min(240., v.data.num("thumb"))); v.born = now();
 #ifdef _WIN32
@@ -1271,9 +1282,8 @@ bool PPViewRefresh(const char *file)
   View &v = *g_v; endHover(); v.sel = v.pressed = nullptr;
   std::map<str, ItemP> old; for (ItemP &p : v.data.items) old[p->uid] = p;
   for (ItemP &p : d.items) { auto i = old.find(p->uid); if (i == old.end()) continue; Item &o = *i->second; p->x = o.x; p->y = o.y; p->s = o.s; p->a = o.a; p->shown = o.shown; if (o.ver == p->ver && o.has == p->has) { p->src = o.src; p->tile = o.tile; p->tw = o.tw; p->th = o.th; } }
-  v.data = d; v.target = d.opt["target"]; bool any = false; for (ItemP &p : v.data.items) if (p->hidden) any = true;
-  if (v.filter == "hidden" && !any) v.filter = "all";
-  if (v.filter != "all" && v.filter != "fav" && v.filter != "recent" && v.filter != "hidden" && !has(d.inst, v.filter) && !has(d.fx, v.filter)) v.filter = "all";      // the category is gone
+  v.data = d; v.target = d.opt["target"];
+  if (!v.data.offers(v.filter)) v.filter = v.data.home();      // the category is gone
   layoutAll(true, true); return true;
 }
 // The families of the system

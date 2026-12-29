@@ -191,8 +191,11 @@ end
 function U.text(font, s, x, y, w, h, flags, c)
   s = U.fit(font, s, w)
   if c then color(c) end
-  gfx.x, gfx.y = X(x), Y(y)
-  gfx.drawstr(s, flags or 0, X(x + w), Y(y + h))
+  flags = flags or 0
+  local top, bottom = Y(y), Y(y + h)
+  local over = flags & 4 ~= 0 and math.max(0, (gfx.texth or 0) - (bottom - top)) or 0      -- some fonts are much taller than others: not cut off
+  gfx.x, gfx.y = X(x), top - over // 2
+  gfx.drawstr(s, flags, X(x + w), bottom + over - over // 2)
 end
 function U.lines(font, s, w)
   local key = font .. "|" .. math.floor(w * U.S) .. "|" .. s

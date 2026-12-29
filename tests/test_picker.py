@@ -68,7 +68,7 @@ settings(); s.hit('CLAP'); assert s.ext['clap']=='1'; s.hit('CLAP'); assert s.ex
 s.hit('Picker'); s.pick('Add a new track'); s.hit('Do nothing',1); assert s.ext['notrackinst']=='1' and 'notrack' not in s.ext,s.ext; s.hit('Do nothing'); assert s.ext['notrack']=='1'; s.ext.pop('notrackinst'); s.ext['notrack']='0'; s.keys=[27]; s.step(2); settings('picker'); s.pick('Add a new track'); s.hit('Do nothing'); assert (s.ext['notrack'],s.ext['notrackinst'])==('1','0'); s.hit('Do nothing'); assert s.ext['notrackinst']=='1'; s.pick('Do nothing'); s.hit('Add a new track',1); s.hit('Add a new track'); assert (s.ext.pop('notrack'),s.ext.pop('notrackinst'))==('0','0'); s.shot('/tmp/notrack.png')
 s.pick('Replace Add'); s.hit('Add Picker Button'); assert s.ext['fxbutton']=='2'; s.step(2); assert any('Option+click Add' in w[0] for w in s.words[-1]); s.pick('Off'); s.hit('Replace Add'); assert s.ext['fxbutton']=='0'; s.pick('Add Picker Button'); s.hit('Off'); assert s.ext['fxbutton']=='1'
 x,y=s.at('72%'); s.move(x+30,y); s.step(); s.G.mouse_cap=1; s.step(2); assert 'dim' not in s.ext; s.move(x-60,y); s.step(2); s.G.mouse_cap=0; s.step(2); assert s.ext['dim']=='30',s.ext.get('dim'); s.ext['dim']='72'
-settings('picker'); s.hit('Open'); assert s.cmds[-1].endswith('PluginPicker.lua') and s.win is None
+settings('picker'); s.G.mouse_x=1000; s.G.mouse_wheel=-9000; s.hit('Open'); assert s.cmds[-1].endswith('PluginPicker.lua') and s.win is None
 # only selected categories: All keeps every plugin, the file for the overlay and for Stream Deck loses the category
 settings('categories'); s.pick('Only selected'); s.hit('All categories'); assert s.ext['catmode']=='1'; s.step(2); s.hit('Clipper   1'); assert s.ext['cathide']=='Clipper',s.ext; s.keys=[27]; s.step(2)
 v=read_view(D+'view.tsv'); assert v['cats']['fx']==['Other'] and v['fx']['HardStop']['cats']=='Clipper' and 'Clipper' in v['cats']['allfx']
@@ -212,28 +212,45 @@ def inst(dirs=None,**ext):
 def look(q): q.run(P); q.step(16); v=q.view; q.events.append('close'); q.step(20); return v
 def C1(v): return {n:f['cats'] for n,f in v['fx'].items()}
 q=inst(); v=look(q); assert v['cats']=={'inst':['Instruments'],'fx':['EQ','MIDI','Other'],'allinst':['Instruments'],'allfx':['EQ','MIDI','Other']} and C1(v)['Syn']=='Instruments',v['cats']
-ON=dict(Syn='Instruments|Synth',Samp='Instruments|Sampler|Synth',Drum='Instruments|Drums',Plain='Instruments',Tagless='Instruments',Arp='Instruments|MIDI',Ef='EQ',No='Other'); ON['Fx Midi']='MIDI'
-q=inst(instcats='1'); v=look(q); assert C1(v)==ON and v['cats']=={'inst':['Instruments','Drums','MIDI','Sampler','Synth'],'fx':['EQ','Other'],'allinst':['Drums','MIDI','Sampler','Synth'],'allfx':['EQ','MIDI','Other']},v['cats']
+ON=dict(Syn='Instruments|Synth',Samp='Instruments|Sampler|Synth',Drum='Instruments|Drums',Plain='Instruments|Other',Tagless='Instruments|Other',Arp='Instruments|MIDI',Ef='EQ',No='Other'); ON['Fx Midi']='MIDI'
+q=inst(instcats='1'); v=look(q); assert C1(v)==ON and v['cats']=={'inst':['Drums','MIDI','Sampler','Synth','Other'],'fx':['EQ'],'allinst':['Drums','MIDI','Sampler','Synth','Other'],'allfx':['EQ','MIDI','Other']},v['cats']
 # each kind has its own list of categories: a name both use can be off for one of them
-v=look(inst(instcats='1',instmode='1',insthide='MIDI|Drums|EQ')); assert v['cats']['inst']==['Instruments','Sampler','Synth'] and v['cats']['fx']==['EQ','MIDI','Other'] and C1(v)['Arp']=='Instruments' and C1(v)['Fx Midi']=='MIDI' and C1(v)['Drum']=='Instruments|Drums'
-v=look(inst(instcats='1',catmode='1',cathide='MIDI|Synth')); assert v['cats']['inst']==['Instruments','Drums','MIDI','Sampler','Synth'] and v['cats']['fx']==['EQ','Other'] and C1(v)['Fx Midi']=='' and C1(v)['Arp']=='Instruments|MIDI'
+v=look(inst(instcats='1',instmode='1',insthide='MIDI|Drums|EQ|Other')); assert v['cats']['inst']==['Sampler','Synth'] and v['cats']['fx']==['EQ','MIDI','Other'] and C1(v)['Plain']=='Instruments' and C1(v)['Arp']=='Instruments' and C1(v)['Fx Midi']=='MIDI' and C1(v)['Drum']=='Instruments|Drums'
+v=look(inst(instcats='1',catmode='1',cathide='MIDI|Synth|Other')); assert v['cats']['inst']==['Drums','MIDI','Sampler','Synth','Other'] and v['cats']['fx']==['EQ'] and C1(v)['No']=='' and C1(v)['Fx Midi']=='' and C1(v)['Arp']=='Instruments|MIDI'
 v=look(inst(instmode='1',insthide='Synth',catmode='1',cathide='Instruments|EQ')); assert v['cats']['inst']==['Instruments'] and v['cats']['fx']==['MIDI','Other']
 # with folders: a folder is a folder, whatever is in it; without REAPER's categories there are only folders
 F=[('Live',[('syn.vst3',3),('ef.vst3',3)]),('synth',[('samp.vst3',3)])]
-v=look(inst(F,instcats='1',folders='1')); assert v['cats']['inst']==['Instruments','Drums','MIDI','Sampler','Synth'] and v['cats']['fx']==['EQ','Live','Other'] and C1(v)['Syn']=='Instruments|Synth|Live' and C1(v)['Samp']=='Instruments|Sampler|Synth',(v['cats'],C1(v))
+v=look(inst(F,instcats='1',folders='1')); assert v['cats']['inst']==['Drums','MIDI','Sampler','Synth','Other'] and v['cats']['fx']==['EQ','Live'] and C1(v)['Syn']=='Instruments|Synth|Live' and C1(v)['Samp']=='Instruments|Sampler|Synth',(v['cats'],C1(v))
 v=look(inst(F,instcats='1',folders='1',native='0')); assert v['cats']['inst']==['Instruments'] and v['cats']['fx']==['Live','synth','Other'] and C1(v)['Drum']=='Instruments',v['cats']
 os.remove('/tmp/rp/reaper-fxfolders.ini')
 # right-click: kept apart from what was chosen while instruments had one category
 q=inst(); q.run(P); q.step(16)
 def ev(*a): q.events.append('\t'.join([a[0],q.view['fx'][a[1]]['uid'],*a[2:]])); q.step(12); return C1(q.view)
 assert ev('cat','Syn','Mine')['Syn']=='Mine' and q.view['cats']['fx']==['EQ','MIDI','Mine','Other']; q.events.append('close'); q.step(20)
-q.ext['instcats']='1'; q.run(P); q.step(16); assert C1(q.view)['Syn']=='Instruments|Mine' and 'Mine' in q.view['cats']['inst']; assert ev('cat','Syn','Drums')['Syn']=='Instruments|Mine|Drums' and ev('cat','Samp','Synth')['Samp']=='Instruments|Sampler' and ev('cat','Drum','Drums')['Drum']=='Instruments'
+q.ext['instcats']='1'; q.run(P); q.step(16); assert C1(q.view)['Syn']=='Instruments|Mine' and 'Mine' in q.view['cats']['inst']; assert ev('cat','Syn','Drums')['Syn']=='Instruments|Mine|Drums' and ev('cat','Samp','Synth')['Samp']=='Instruments|Sampler' and ev('cat','Drum','Drums')['Drum']=='Instruments|Other' and ev('cat','Samp','Other')['Samp']=='Instruments|Other' and ev('cat','Samp','Sampler')['Samp']=='Instruments|Sampler'
 q.inp='Keys; Instruments'; assert ev('custom','Syn','all','0','')['Syn']=='Instruments|Keys' and q.preset=='Mine; Drums'; ev('custom','Plain','all','0',''); assert q.preset=='Instruments'
 q.events.append('close'); q.step(20); q.ext['instcats']='0'; v=look(q); assert C1(v)['Syn']=='Mine' and C1(v)['Samp']=='Instruments'; q.ext['instcats']='1'; q.run(P); q.step(16); assert ev('auto','Syn')['Syn']=='Instruments|Synth'; q.events.append('close'); q.step(20)
+# all of them switched off: none is shown. No instrument in a category yet: Instruments stays
+v=look(inst(instcats='1',instmode='1',insthide='Drums|MIDI|Other|Sampler|Synth')); assert v['cats']['inst'] in ([],['']) and v['cats']['fx']==['EQ','MIDI','Other'] and len(v['fx'])==9
+q=inst(instcats='1'); open(TAGS,'w').write('[category]\nef.vst3=EQ\nplain.vst3=Instrument\n'); v=look(q); assert v['cats']=={'inst':['Instruments'],'fx':['EQ','Other'],'allinst':['Instruments'],'allfx':['EQ','Other']},v['cats']
+# formats: instruments are switched on their own. Until then they follow the effects, as before
+IG=[('VST3i: A (M)','a.vst3'),('VST3: B (M)','b.vst3'),('VSTi: C (M)','c.vst'),('VST: D (M)','d.vst'),('CLAPi: E (M)','e.clap'),('CLAP: F (M)','f.clap')]
+def fm(**ext): q=inst(**ext); q.fx=IG; return ''.join(sorted(look(q)['fx']))
+assert [fm(),fm(vst2='1'),fm(vst3='0',vst2='1'),fm(vst3i='0'),fm(vst3='0',vst3i='1',clap='1'),fm(vst2='1',vst2i='0'),fm(vst2i='1')]==['AB','ABCD','CD','B','AEF','ABD','ABC']
+q=inst(vst2='1'); q.fx=IG; q.ext['page']='plugins'; q.run('PluginPicker_Settings.lua'); q.step(3); assert q.sees('VST3i') and q.sees('VSTi') and q.sees('4'); q.shot('/tmp/formats.png')
+def flip(l): q.step(2); x,y=q.at(l); q.click(q.win[1]-60,y); q.step(3)
+flip('VST3'); assert (q.ext['vst3'],q.ext['vst3i'])==('0','1') and q.sees('3'); flip('VST2'); assert (q.ext['vst2'],q.ext['vst2i'])==('0','1') and q.sees('2'); flip('VSTi'); flip('VST3i'); assert (q.ext['vst3i'],q.ext['vst2i'])==('0','0') and q.sees('0')
+# which category it opens with, and whether All is there. What is gone or empty is sorted out by the extension
+def opts(v): return v['opt']['home'],v['opt']['noall']
+assert opts(look(inst()))==('all','0') and opts(look(inst(home='fav',showall='0')))==('fav','1')
+q=inst(); q.ext['page']='picker'; q.run('PluginPicker_Settings.lua'); q.step(3); q.G.mouse_x=1000; q.G.mouse_wheel=-9000; q.step(9); assert q.sees('Show All') and q.sees('Open with') and q.sees('All')
+q.pick('Favorites'); q.hit('All'); assert q.ext['home']=='fav' and q.lastmenu.replace('!','')=='All|Favorites|Recent|Instruments|EQ|MIDI|Other' and any('While there are none' in w[0] for w in q.words[-1])
+q.pick('EQ'); q.hit('Favorites'); assert q.ext['home']=='EQ' and q.sees('EQ'); flip('Show All'); assert q.ext['showall']=='0'; q.pick('Recent'); q.hit('EQ'); assert q.ext['home']=='recent' and q.lastmenu.replace('!','')=='Favorites|Recent|Instruments|EQ|MIDI|Other'
+q.ext['home']='Gone'; q.step(2); assert q.sees('Instruments'); q.shot('/tmp/home.png'); q.hit('Instrument Categories'); q.hit('Categories for instruments'); q.hit('Picker'); q.G.mouse_x=1000; q.G.mouse_wheel=-9000; q.step(9); assert q.sees('Drums') and not q.sees('Instruments'); q.keys=[27]; q.step(2); assert opts(read_view(D+'view.tsv'))==('Gone','1')
 # its page in Settings
 q=inst(); q.ext['page']='categories'; q.run('PluginPicker_Settings.lua'); q.step(3); q.hit('Instrument Categories'); q.step(2); assert not q.sees('Manage instruments'); q.shot('/tmp/inst0.png'); q.hit('Categories for instruments'); q.step(2); assert q.ext['instcats']=='1' and q.sees('Manage instruments'); q.pick('Only selected'); q.hit('All categories'); q.step(2); q.hit('Synth   2'); q.step(2); assert q.ext['insthide']=='Synth' and 'cathide' not in q.ext and not q.sees('EQ   1'); q.shot('/tmp/inst1.png')
-q.keys=[27]; q.step(2); v=read_view(D+'view.tsv'); assert v['cats']['inst']==['Instruments','Drums','MIDI','Sampler']
-q.ext['page']='instruments'; q.run('PluginPicker_Settings.lua'); q.step(3); q.hit('Select none'); assert q.ext['insthide']=='Drums|MIDI|Sampler|Synth'; q.hit('Select all'); assert q.ext['insthide']==''; q.hit('Manage…'); assert q.cmds[-1].endswith('Categories.lua') and q.ext['page']=='instruments'
+q.keys=[27]; q.step(2); v=read_view(D+'view.tsv'); assert v['cats']['inst']==['Drums','MIDI','Sampler','Other']
+q.ext['page']='instruments'; q.run('PluginPicker_Settings.lua'); q.step(3); q.hit('Select none'); assert q.ext['insthide']=='Drums|MIDI|Other|Sampler|Synth'; q.hit('Select all'); assert q.ext['insthide']==''; q.hit('Manage…'); assert q.cmds[-1].endswith('Categories.lua') and q.ext['page']=='instruments'
 # the font: default, then one of the system, in every window and in the picker; one that was removed falls back
 for sy,heavy in (('macOS-arm64','Lato Bold'),('Win64','Lato'),('Other','Lato')):
     q=inst(); q.system=sy; assert look(q)['opt']['font']==''
@@ -253,7 +270,7 @@ q=mi(); q.inp='Arps'; q.pick('Rename…'); q.hit('MIDI',cat=True,btn=2); q.hit('
 q=mi(); q.pick('Delete'); q.hit('MIDI',cat=True,btn=2); q.hit('Synth',cat=True,btn=2); q.hit('Save'); assert 'arp.vst3=\n' in tags() and 'fxmidi.vst3=MIDI\n' in tags() and 'samp.vst3=Sampler\n' in tags(),tags()
 q=mi(); q.inp='eq'; q.pick('New category with this plugin…'); q.hit('Tagless',btn=2); assert q.sees('EQ'); q.hit('Save'); assert 'tagless.vst3=EQ\n' in tags()
 # "Show in Picker" there, and in the window for everything, where it counts for both kinds
-q=mi(cathide='EQ'); q.hit('MIDI',cat=True); q.hit('Show in Picker'); q.hit('Instrument',cat=True); q.hit('Show in Picker'); assert any('Only instruments' in w[0] for w in q.words[-1]); q.hit('Save'); assert (q.ext['insthide'],q.ext['instmode'],q.ext['cathide'],q.ext.get('catmode'))==('MIDI','1','EQ',None),q.ext
+q=mi(cathide='EQ'); q.hit('MIDI',cat=True); q.hit('Show in Picker'); q.hit('Instrument',cat=True); q.hit('Show in Picker'); assert any('under Other' in w[0] for w in q.words[-1]); q.hit('Save'); assert (q.ext['insthide'],q.ext['instmode'],q.ext['cathide'],q.ext.get('catmode'))==('MIDI','1','EQ',None),q.ext
 q=mi(page=''); assert q.sees('All plugins') and q.sees('Ef'); q.hit('MIDI',cat=True); q.hit('Show in Picker'); q.hit('Synth',cat=True); q.hit('Show in Picker'); q.hit('Save'); assert (q.ext['insthide'],q.ext['cathide'],q.ext['instmode'],q.ext['catmode'])==('MIDI|Synth','MIDI','1','1'),q.ext
 # the first instrument on a track: all MIDI inputs
 SY,EF=('VST3i: Sy (M)','sy.vst3'),('VST3: Ef (M)','ef.vst3')

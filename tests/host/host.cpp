@@ -136,6 +136,12 @@ static void scenario()
   at(.6, [] { str b = dbg("buttons"); logf("buttons: %s", b.c_str()); });
   at(.1, [] { typedef const char *(*F)(const char *); F f = (F)g_api["PluginPicker_Fonts"]; double t = secs(); str l = f(""); int n = 1; for (char c : l) n += c == '\n';
     logf("fonts: %d in %.0f ms: %.60s", n, (secs() - t) * 1000, l.c_str()); str one = l.substr(0, l.find('\n')); logf("first: %s", f(one.c_str())); logf("missing: '%s'", f("No Such Font")); });
+  if (getenv("PP_HOME")) {                                      // another first category: Esc and a second click go back to it
+    at(.3, [] { viewOpen(); });
+    at(.9, [] { auto f = [] { str s = dbg("state"); size_t i = s.find("filter="); return s.substr(i + 7, s.find(" query=") - i - 7); };
+      str a = f(); dbg("filter\tReverb"); str b = f(); dbg("filter\tReverb"); str c = f(); dbg("filter\tReverb"); send(WM_KEYDOWN, VK_ESCAPE, FVIRTKEY); str d = f(); event(); send(WM_KEYDOWN, VK_ESCAPE, FVIRTKEY); str e = event();
+      logf("home: opens '%s', click '%s', again '%s', Esc '%s', Esc '%s'", a.c_str(), b.c_str(), c.c_str(), d.c_str(), e.c_str()); dbg("shot\t" + g_out + "/home.png"); viewClose(false); g_quit = true; });
+  }
   at(.3, [] { double t = secs(); bool ok = viewOpen(); logf("open: %d in %.0f ms", ok, (secs() - t) * 1000); });
   at(.12, [] { dbg("shot\t" + g_out + "/w0.png"); });
   at(1.5, [] { logf("%s", dbg("state").c_str()); dbg("shot\t" + g_out + "/w1.png"); int x, y; where("Massive", x, y); logf("Massive at %d %d", x, y); mouse(WM_MOUSEMOVE, x, y); });
