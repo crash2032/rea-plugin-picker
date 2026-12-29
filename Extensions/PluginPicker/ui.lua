@@ -402,7 +402,7 @@ local function store(k, v) if type(k) == "table" then k.set(v) else C.set(k, v) 
 local SLIDER = 170
 local function row_h(e, w)
   if e.h then return e.h end
-  local right = e.slider and SLIDER + 70 or e.toggle and 60 or e.choice and 190 or e.button and U.button_w(e.button) + 12 or 20
+  local right = e.slider and SLIDER + 70 or e.toggle and 60 or e.choice and math.max(190, U.width(BODY, e.names[value(e.choice) + 1] or "") + 60) or e.button and U.button_w(e.button) + 12 or 20
   e.tw = w - 2*T.pad - right
   if not e.sub then return T.row end
   return math.max(T.row, T.body * 1.32 + U.para_h(SMALL, e.sub, e.tw) + (MAC and 14 or 20))

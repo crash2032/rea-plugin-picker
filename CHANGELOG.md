@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.5
+
+- Settings → Picker → Track input for instruments: "All MIDI inputs, armed when selected" turns on REAPER's automatic record-arm for the track, with monitoring
+- A track with REAPER's automatic record-arm already on gets the MIDI input and stays armed too
+
 ## 1.5.4
 
 - Settings → Picker → Action if no track selected: separate for FX and instruments

@@ -23,7 +23,7 @@ C.defaults = {
   folders = 0,                              -- 1: the folders of REAPER's FX browser are categories too
   switch = 1,                               -- a button in the picker that switches between folders and categories
   native = 1,                               -- with folders: 0 leaves out REAPER's own categories
-  midiin = 1,                               -- an instrument added to a track: 0 leaves its input, 1 all MIDI inputs, 2 also arms it
+  midiin = 1,                               -- an instrument added to a track: 0 leaves its input, 1 all MIDI inputs, 2 also arms it, 3 arms it whenever it is selected
   notrack = 0,                              -- effect, no track selected: 0 does nothing, 1 adds a new track
   notrackinst = 0,                          -- the same for an instrument; until it is set, notrack counts
   fxbutton = 1,                             -- FX windows: 0 no button, 1 a Picker button after Remove, 2 the Add button opens the picker
@@ -671,17 +671,23 @@ function C.chain(title)
 end
 
 -- A track that gets its first instrument listens to all MIDI inputs, like REAPER's own "Insert virtual instrument".
--- A MIDI input chosen before stays, and so does a track that is armed: it may be about to record audio.
+-- A MIDI input chosen before stays, and so does a track the user armed: it may be about to record audio.
 local function midi_input(tr)
   if C.cfg.midiin == 0 or tr == r.GetMasterTrack(0) then return end
-  local input, armed = math.floor(r.GetMediaTrackInfo_Value(tr, "I_RECINPUT")), r.GetMediaTrackInfo_Value(tr, "I_RECARM") > 0
+  local function get(k) return r.GetMediaTrackInfo_Value(tr, k) end
+  local function set(k, v) r.SetMediaTrackInfo_Value(tr, k, v) end
+  local input, armed, auto = math.floor(get("I_RECINPUT")), get("I_RECARM") > 0, get("B_AUTO_RECARM") > 0
   local midi = input >= 0 and input & 4096 ~= 0
-  if armed and not midi then return end
-  if not midi then r.SetMediaTrackInfo_Value(tr, "I_RECINPUT", 4096 | 63 << 5) end      -- 63: all devices, channel 0: all channels
-  if C.cfg.midiin == 2 and not armed then
-    r.SetMediaTrackInfo_Value(tr, "I_RECARM", 1)
-    r.SetMediaTrackInfo_Value(tr, "I_RECMON", 1)
+  if armed and not auto and not midi then return end
+  if not midi then set("I_RECINPUT", 4096 | 63 << 5) end      -- 63: all devices, channel 0: all channels
+  if C.cfg.midiin < 2 then return end
+  if not armed and (C.cfg.midiin == 2 or r.IsTrackSelected(tr)) then
+    -- while "Automatic record-arm when track selected" is on, REAPER answers I_RECARM = 1 by switching it off and leaves the track unarmed
+    if auto then set("B_AUTO_RECARM", 0) end
+    set("I_RECARM", 1)
   end
+  if auto or C.cfg.midiin == 3 then set("B_AUTO_RECARM", 1) end      -- after I_RECARM: it does not arm a track that is selected already
+  if not armed or auto and get("I_RECMON") == 0 then set("I_RECMON", 1) end
 end
 -- Adds the plugin to one FX chain. Returns its index there, or nil and a message.
 function C.insert_chain(p, d)

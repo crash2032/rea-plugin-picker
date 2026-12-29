@@ -66,8 +66,12 @@ class Sim:
     def r_GetSelectedTrack2(s,p,i,m): return [t for t in s.tracks if t['sel']][i]
     master={'name':'MASTER','sel':False,'fx':[]}
     def r_GetMasterTrack(s,p): return s.master
-    def r_GetMediaTrackInfo_Value(s,t,k): return float(s.tracks.index(t)+1) if k not in ('I_RECINPUT','I_RECARM','I_RECMON') else float(t.get(k,0))
-    def r_SetMediaTrackInfo_Value(s,t,k,v): assert k in ('I_RECINPUT','I_RECARM','I_RECMON'); t[k]=v; return True
+    def r_GetMediaTrackInfo_Value(s,t,k): return float(s.tracks.index(t)+1) if k not in ('I_RECINPUT','I_RECARM','I_RECMON','B_AUTO_RECARM') else float(t.get(k,0))
+    def r_IsTrackSelected(s,t): return bool(t['sel'])
+    def r_SetMediaTrackInfo_Value(s,t,k,v):
+        assert k in ('I_RECINPUT','I_RECARM','I_RECMON','B_AUTO_RECARM')
+        if k=='I_RECARM' and v and t.get('B_AUTO_RECARM'): t['B_AUTO_RECARM']=t['I_RECARM']=0; return True      # what REAPER 7.86 does
+        t[k]=v; return True
     def r_GetTrackName(s,t): return True, t['name'] or 'Track %d'%(s.tracks.index(t)+1)
     def r_GetProjectStateChangeCount(s,p): return len(s.log)
     def r_Undo_BeginBlock2(s,p): s.undo=getattr(s,'undo',0)+1
@@ -75,11 +79,13 @@ class Sim:
     def r_PreventUIRefresh(s,i): s.pui=getattr(s,'pui',0)+i
     def r_TrackList_AdjustWindows(s,b): pass
     def r_CountTracks(s,p): return len(s.tracks)
-    def r_InsertTrackAtIndex(s,i,b): s.tracks.insert(i,{'name':'','sel':False,'fx':[]})
+    def r_InsertTrackAtIndex(s,i,b): s.tracks.insert(i,dict({'name':'','sel':False,'fx':[]},**getattr(s,'trackdef',{})))
     def r_GetTrack(s,p,i): return s.tracks[i]
     def r_GetSetMediaTrackInfo_String(s,t,k,v,b): t['name']=v; return True,v
     def r_SetOnlyTrackSelected(s,t):
-        for q in s.tracks: q['sel']=q is t
+        for q in s.tracks:
+            q['sel']=q is t
+            if q.get('B_AUTO_RECARM'): q['I_RECARM']=int(q['sel'])
     def r_TrackFX_GetInstrument(s,t): return next((i for i,f in enumerate(t['fx']) if f.startswith('VST3i')),-1)
     def r_TrackFX_AddByName(s,t,n,rec,inst):
         assert isinstance(inst,int)

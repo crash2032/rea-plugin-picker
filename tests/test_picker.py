@@ -203,20 +203,27 @@ q.events.append('close'); q.step(3); q.ext['page']='categories'; q.run('PluginPi
 os.remove('/tmp/rp/reaper-fxfolders.ini'); q.events.append('close'); q.step(3); q.run(P); q.step(16); assert q.view['opt']['switch']==''
 # the first instrument on a track: all MIDI inputs
 SY,EF=('VST3i: Sy (M)','sy.vst3'),('VST3: Ef (M)','ef.vst3')
-def put(what='Sy',chain=None,newtrack=0,ext={},**track):
-    install(); q=Sim(vw=2880,vh=1800); wire(q); q.fx=[SY,EF]; q.tracks=[dict({'name':'A','sel':not newtrack,'fx':[]},**track)]; q.ptracks={'P0':q.tracks}; q.ext.update(ext)
+def put(what='Sy',chain=None,newtrack=0,ext={},default={},**track):
+    global last; install(); q=Sim(vw=2880,vh=1800); wire(q); q.fx=[SY,EF]; q.tracks=[dict({'name':'A','sel':not newtrack,'fx':[]},**track)]; q.ptracks={'P0':q.tracks}; q.ext.update(ext); q.trackdef=default; q.ext.update({'notrack':'1'} if newtrack else {})
     if chain: q.ext['chain']=chain
+    last=q
     q.run(P); q.step(16); q.events.append('add\t'+q.view['fx'][what]['uid']+'\t0'); q.step(200); t=q.tracks[-1]; return t.get('I_RECINPUT',0),t.get('I_RECARM',0),t.get('I_RECMON',0),len(t['fx']),len(q.tracks)
 assert put()==(6112,0,0,1,1) and put('Ef')==(0,0,0,1,1) and put(I_RECINPUT=-1)[0]==6112 and put(I_RECINPUT=4096+32)[0]==4128 and put(I_RECINPUT=1024)[0]==6112
 assert put(I_RECARM=1)==(0,1,0,1,1) and put(fx=[SY[0]])[0]==0 and put(newtrack=1,ext={'notrack':'1'})==(6112,0,0,1,2)
 assert put(ext={'midiin':'0'})[0]==0 and put(ext={'midiin':'2'})==(6112,1,1,1,1) and put(ext={'midiin':'2'},I_RECINPUT=4128)[:3]==(4128,1,1) and put(ext={'midiin':'2'},I_RECARM=1)[:3]==(0,1,0)
+def auto(**k): r=put(ext={'midiin':'3'},**k); return r[:3]+(last.tracks[-1].get('B_AUTO_RECARM',0),)
+assert auto()==(6112,1,1,1) and auto(I_RECINPUT=4128,I_RECARM=1,I_RECMON=2)==(4128,1,2,1) and auto(I_RECARM=1)==(0,1,0,0)      # monitoring chosen before stays, a track about to record audio too
+assert auto(chain='FX: Track 1 "A"',sel=False)==(6112,0,1,1) and auto(what='Ef')[3]==0
+N=dict(newtrack=1,default={'B_AUTO_RECARM':1})      # tracks that are armed by REAPER's own "automatic record-arm", already on by default
+assert auto(newtrack=1)==(6112,1,1,1) and auto(**N)==(6112,1,1,1) and put(ext={'midiin':'2'},**N)[:3]==(6112,1,1) and last.tracks[-1]['B_AUTO_RECARM']==1 and put(**N)[:3]==(6112,1,0)
+assert put(ext={'midiin':'2'},chain='FX: Track 1 "A"',sel=False,B_AUTO_RECARM=1)[:3]==(6112,1,1) and last.tracks[0]['B_AUTO_RECARM']==1 and auto(B_AUTO_RECARM=1)==(6112,1,1,1)
 assert put(chain='FX: Track 1 "A"')==(6112,0,0,1,1) and put(chain='FX: Track 1 "A" (input FX chain)')[0]==0,put(chain='FX: Track 1 "A"')
 # no track selected: effects and instruments apart. Up to 1.5.3 it was one setting, which counts until the second one is set
 def none(what,**ext):
     install(); q=Sim(vw=2880,vh=1800); wire(q); q.fx=[SY,EF]; q.tracks=[{'name':'A','sel':False,'fx':[]}]; q.ptracks={'P0':q.tracks}; q.ext.update(ext); q.run(P); q.step(16); t=q.target; q.events.append('add\t'+q.view['fx'][what]['uid']+'\t0'); q.step(60); return len(q.tracks),t
 assert none('Sy')==none('Ef')==(1,'') and none('Sy',notrack='1')==none('Ef',notrack='1')==(2,'Add to: new track')
 assert none('Sy',notrackinst='1')==(2,'Add instruments to: new track') and none('Ef',notrackinst='1')[0]==1 and none('Sy',notrack='1',notrackinst='0')==(1,'Add FX to: new track') and none('Ef',notrack='1',notrackinst='0')[0]==2
-settings('picker'); s.pick('All MIDI inputs, armed'); s.hit('All MIDI inputs'); assert s.ext['midiin']=='2'; s.step(2); s.shot('/tmp/midi.png'); s.keys=[27]; s.step(2); s.ext.pop('midiin')
+settings('picker'); s.pick('All MIDI inputs, armed'); s.hit('All MIDI inputs'); assert s.ext['midiin']=='2'; s.pick('All MIDI inputs, armed when selected'); s.hit('All MIDI inputs, armed'); assert s.ext['midiin']=='3'; s.step(2); s.shot('/tmp/midi.png'); s.keys=[27]; s.step(2); s.ext.pop('midiin')
 # 32-bit and bridged plugins: names, a window outside of REAPER, a window that never comes
 def scan(fx,system='Win64',steps=700,**k):
     install(); q=Sim(vw=2880,vh=1800); q.system=system; wire(q); q.fx=fx; q.tried=[]; q.ext.update(vst2='1'); q.projects=['P0']; q.cur=0
