@@ -1,5 +1,5 @@
 <?xml version='1.0' encoding='utf-8'?>
-<index version="1" name="Abyss Sound Studio" commit="1112be50ca1eb0657115691127be98438f502914">
+<index version="1" name="Abyss Sound Studio" commit="4fcc77ef21d5cb90523ee9405937d22b014c7a87">
   <category name="Extensions">
     <reapack name="PluginPicker.ext" type="extension" desc="Plugin Picker: browse your plugins by their looks">
       <metadata>
@@ -416,6 +416,27 @@
         <source type="script" file="PluginPicker/ui.lua">https://github.com/crash2032/rea-plugin-picker/raw/1112be50ca1eb0657115691127be98438f502914/Extensions/PluginPicker/ui.lua</source>
         <source type="script" file="PluginPicker/windows.js">https://github.com/crash2032/rea-plugin-picker/raw/1112be50ca1eb0657115691127be98438f502914/Extensions/PluginPicker/windows.js</source>
         <source type="data" file="toolbar_icons/toolbar_plugin_picker.png">https://github.com/crash2032/rea-plugin-picker/raw/1112be50ca1eb0657115691127be98438f502914/Data/toolbar_icons/toolbar_plugin_picker.png</source>
+      </version>
+      <version name="1.8.1" author="Abyss Sound Studio" time="2026-12-29T17:50:28Z">
+        <changelog>- Tidier Settings: only the settings themselves, explanations show when the mouse rests on one. What opens and closes the picker is in one place, Manage is above the long lists, Previews begins with Capture</changelog>
+        <source platform="darwin64" file="reaper_pluginpicker.dylib">https://github.com/crash2032/rea-plugin-picker/releases/download/v1.8.1/reaper_pluginpicker.dylib</source>
+        <source platform="darwin-arm64" file="reaper_pluginpicker.dylib">https://github.com/crash2032/rea-plugin-picker/releases/download/v1.8.1/reaper_pluginpicker.dylib</source>
+        <source platform="win64" file="reaper_pluginpicker-x64.dll">https://github.com/crash2032/rea-plugin-picker/releases/download/v1.8.1/reaper_pluginpicker-x64.dll</source>
+        <source platform="linux64" file="reaper_pluginpicker-x86_64.so">https://github.com/crash2032/rea-plugin-picker/releases/download/v1.8.1/reaper_pluginpicker-x86_64.so</source>
+        <source platform="linux-aarch64" file="reaper_pluginpicker-aarch64.so">https://github.com/crash2032/rea-plugin-picker/releases/download/v1.8.1/reaper_pluginpicker-aarch64.so</source>
+        <source type="script" file="PluginPicker/PluginPicker.lua">https://github.com/crash2032/rea-plugin-picker/raw/4fcc77ef21d5cb90523ee9405937d22b014c7a87/Extensions/PluginPicker/PluginPicker.lua</source>
+        <source type="script" file="PluginPicker/PluginPicker.streamDeckPlugin">https://github.com/crash2032/rea-plugin-picker/raw/4fcc77ef21d5cb90523ee9405937d22b014c7a87/Extensions/PluginPicker/PluginPicker.streamDeckPlugin</source>
+        <source type="script" file="PluginPicker/PluginPicker_Categories.lua">https://github.com/crash2032/rea-plugin-picker/raw/4fcc77ef21d5cb90523ee9405937d22b014c7a87/Extensions/PluginPicker/PluginPicker_Categories.lua</source>
+        <source type="script" file="PluginPicker/PluginPicker_Deck.lua">https://github.com/crash2032/rea-plugin-picker/raw/4fcc77ef21d5cb90523ee9405937d22b014c7a87/Extensions/PluginPicker/PluginPicker_Deck.lua</source>
+        <source type="script" file="PluginPicker/PluginPicker_Scan.lua">https://github.com/crash2032/rea-plugin-picker/raw/4fcc77ef21d5cb90523ee9405937d22b014c7a87/Extensions/PluginPicker/PluginPicker_Scan.lua</source>
+        <source type="script" file="PluginPicker/PluginPicker_Settings.lua">https://github.com/crash2032/rea-plugin-picker/raw/4fcc77ef21d5cb90523ee9405937d22b014c7a87/Extensions/PluginPicker/PluginPicker_Settings.lua</source>
+        <source type="script" file="PluginPicker/capture.sh">https://github.com/crash2032/rea-plugin-picker/raw/4fcc77ef21d5cb90523ee9405937d22b014c7a87/Extensions/PluginPicker/capture.sh</source>
+        <source type="script" file="PluginPicker/core.lua">https://github.com/crash2032/rea-plugin-picker/raw/4fcc77ef21d5cb90523ee9405937d22b014c7a87/Extensions/PluginPicker/core.lua</source>
+        <source type="script" file="PluginPicker/icons.png">https://github.com/crash2032/rea-plugin-picker/raw/4fcc77ef21d5cb90523ee9405937d22b014c7a87/Extensions/PluginPicker/icons.png</source>
+        <source type="script" file="PluginPicker/logo.png">https://github.com/crash2032/rea-plugin-picker/raw/4fcc77ef21d5cb90523ee9405937d22b014c7a87/Extensions/PluginPicker/logo.png</source>
+        <source type="script" file="PluginPicker/ui.lua">https://github.com/crash2032/rea-plugin-picker/raw/4fcc77ef21d5cb90523ee9405937d22b014c7a87/Extensions/PluginPicker/ui.lua</source>
+        <source type="script" file="PluginPicker/windows.js">https://github.com/crash2032/rea-plugin-picker/raw/4fcc77ef21d5cb90523ee9405937d22b014c7a87/Extensions/PluginPicker/windows.js</source>
+        <source type="data" file="toolbar_icons/toolbar_plugin_picker.png">https://github.com/crash2032/rea-plugin-picker/raw/4fcc77ef21d5cb90523ee9405937d22b014c7a87/Data/toolbar_icons/toolbar_plugin_picker.png</source>
       </version>
     </reapack>
   </category>
