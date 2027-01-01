@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.10.1
+
+- Windows: the next plugin lights up and grows at once, not only after the one before it has become small again. The mouse wheel scrolls evenly. Both had to wait while the picker was drawing on large or fast screens
+
 ## 1.10.0
 
 - FX buttons and empty slots of the track panels and the mixer can open the picker in place of REAPER's FX browser: Settings → Picker → Picker for FX buttons and empty slots. Off by default. The plugin goes to the track you clicked, selected or not, and into that slot when REAPER allows empty slots

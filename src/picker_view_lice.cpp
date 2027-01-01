@@ -814,7 +814,7 @@ static void wheel(int delta, bool sideways)
 #endif
   const bool fine = delta % 120 != 0;                           // touchpads and free wheels report small steps
   if (v.sel && v.hover == v.sel) { endHover(); v.sel = nullptr; }
-  glide(v.scroll.to - delta * (fine ? .9 : 1.25) * S, fine ? 45 : 32);
+  glide(v.scroll.to - delta * (fine ? .9 : 1.25) * S, fine ? 45 : 22);
 }
 static void step(int dx, int dy)
 {
@@ -1171,7 +1171,18 @@ static LRESULT WINAPI proc(HWND h, UINT msg, WPARAM w, LPARAM l)
   if (!g_v || h != g_wnd) return DefWindowProc(h, msg, w, l);
   View &v = *g_v;
   switch (msg) {
-    case WM_PPFRAME: g_pending = false; frameTick(); return 0;
+    // Windows hands out input only when no posted message waits. A frame that takes longer than a refresh of the screen must not have the next one
+    // waiting right behind it: the mouse would stay unheard until nothing moves any more. So the next one is asked for after this one, and the
+    // frame itself takes the movements of the mouse and the wheel along. Not past a click: what was before it stays before it.
+    case WM_PPFRAME:
+#ifdef _WIN32
+      if (!(HIWORD(GetQueueStatus(QS_MOUSEBUTTON)) & QS_MOUSEBUTTON)) {
+        MSG m; int n = 0;
+        for (UINT what : { (UINT)WM_MOUSEMOVE, (UINT)WM_MOUSEWHEEL, (UINT)WM_MOUSEHWHEEL }) while (n++ < 32 && g_wnd == h && PeekMessageW(&m, h, what, what, PM_REMOVE)) DispatchMessageW(&m);
+      }
+#endif
+      if (g_wnd == h) frameTick();
+      g_pending = false; return 0;
     case WM_TIMER: if (w == 1) frameTick(); return 0;
     case WM_ERASEBKGND: return 1;
     case WM_PAINT: { PAINTSTRUCT ps; HDC dc = BeginPaint(h, &ps); if (dc) present(dc); EndPaint(h, &ps); return 0; }

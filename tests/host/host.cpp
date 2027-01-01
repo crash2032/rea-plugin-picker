@@ -7,6 +7,9 @@
 #include <map>
 #include <vector>
 #include <functional>
+#include <algorithm>
+#include <atomic>
+#include <thread>
 #ifdef _WIN32
   #include <windows.h>
   #include <commctrl.h>
@@ -248,6 +251,42 @@ static void scenario()
   at(.4, [] { logf("END"); g_quit = true; });
 }
 
+// does the mouse get through while frames are drawn? PP_INPUT=1, Windows
+static str hoverNow() { const str t = dbg("state"); const size_t i = t.find("hover="); return i == str::npos ? "" : t.substr(i + 6, t.find(' ', i) - i - 6); }
+static double scrollNow() { const str t = dbg("state"); const size_t i = t.find(" x="); return i == str::npos ? 0 : atof(t.c_str() + i + 3); }
+#ifdef _WIN32
+static double now_() { LARGE_INTEGER c, f; QueryPerformanceCounter(&c); QueryPerformanceFrequency(&f); return (double)c.QuadPart / f.QuadPart; }
+#endif
+static void input()
+{
+#ifdef _WIN32
+  at(.2, [] { viewOpen(); });
+  at(1.5, [] {
+    int x, y; where("Massive", x, y); mouse(WM_MOUSEMOVE, x, y); const str a = hoverNow(); int gap = 0, b = 0; str n;
+    for (int k = x; k < x + 900 && !b; k += 2) { mouse(WM_MOUSEMOVE, k, y); const str h = hoverNow(); if (h == "-" && !gap) gap = k; if (h != "-" && h != a && gap) { b = k + 20; n = h; } }
+    mouse(WM_MOUSEMOVE, 5, 5); double sum = 0, worst = 0; int late = 0;
+    for (int round = 0; round < 8; round++) {
+      auto run = [](int ms) { const DWORD t = GetTickCount(); while (GetTickCount() - t < (DWORD)ms) pump(); };
+      SetCursorPos(x, y); run(700); std::atomic<DWORD> there(0);
+      std::thread hand([&] { SetCursorPos(gap + 4, y); Sleep(30); SetCursorPos(b, y); there = GetTickCount(); });
+      const DWORD t = GetTickCount(); DWORD seen = 0;                                      // the loop of REAPER: one message at a time
+      while (GetTickCount() - t < 1500 && !seen) { MSG m; if (PeekMessage(&m, NULL, 0, 0, PM_REMOVE)) DispatchMessage(&m); if (there && hoverNow() == n) seen = GetTickCount(); }
+      hand.join(); const double d = seen ? (double)(seen - there) : 1500; sum += d; worst = std::max(worst, d); run(300);
+    }
+    logf("hover on the next plugin after %.0f ms, worst %.0f ms", sum / 8, worst);
+  });
+  at(.5, [] {
+    SetCursorPos(600, 300); { const DWORD t = GetTickCount(); while (GetTickCount() - t < 500) pump(); }
+    std::atomic<bool> done(false); std::thread hand([&] { for (int i = 0; i < 10; i++) { mouse_event(MOUSEEVENTF_WHEEL, 0, 0, (DWORD)-120, 0); Sleep(70); } done = true; });
+    const double t0 = now_(); double px = scrollNow(), pt = t0; std::vector<double> v;
+    while (!done) { MSG m; if (PeekMessage(&m, NULL, 0, 0, PM_REMOVE)) DispatchMessage(&m); const double t = now_(); if (t - pt > .035) { const double x = scrollNow(); v.push_back((x - px) / (t - pt)); px = x; pt = t; } }
+    hand.join(); str o; double lo = 1e9, hi = 0; for (size_t i = 0; i < v.size(); i++) { char c[32]; snprintf(c, sizeof(c), "%.0f ", v[i]); o += c; if (i > 3) { lo = std::min(lo, v[i]); hi = std::max(hi, v[i]); } }
+    logf("wheel, pixels a second every 35 ms: %s\n  slowest %.0f, fastest %.0f", o.c_str(), lo, hi);
+  });
+#endif
+  at(.3, [] { g_quit = true; });
+}
+
 // only the speed: opening, scrolling, changing the category
 static void bench()
 {
@@ -296,7 +335,7 @@ int main(int argc, char **argv)
 #endif
   rec.hwnd_main = g_main; const int ok = entry(hi, &rec); logf("entry: %d, api functions: %d", ok, (int)g_api.size());
   if (getenv("PP_SCALE")) dbg(str("scale\t") + getenv("PP_SCALE"));
-  if (getenv("PP_BENCH")) bench(); else scenario(); size_t i = 0; double t = secs(), tick = t; g_ext["resident"] = "0";
+  if (getenv("PP_BENCH")) bench(); else if (getenv("PP_INPUT")) input(); else scenario(); size_t i = 0; double t = secs(), tick = t; g_ext["resident"] = "0";
   while (!g_quit) {
     pump();
     if (secs() - tick > .03) { tick = secs(); for (size_t k = 0; k < g_timers.size(); k++) if (g_timers[k]) g_timers[k](); }
