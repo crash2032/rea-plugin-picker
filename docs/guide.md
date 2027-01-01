@@ -17,6 +17,7 @@ On macOS allow REAPER in System Settings → Privacy & Security → Screen Recor
 - The **Picker** button next to Add and Remove in an FX window adds to that chain
 - A button in a REAPER toolbar: right-click the toolbar → Customize toolbar, add "Plugin Picker: Open", then Change icon → toolbar_plugin_picker
 - Or let REAPER's own **Add** button open the picker: Settings → Picker → Picker in FX windows → Replace Add. Option+click (Alt or Ctrl on Windows and Linux) still opens REAPER's browser
+- FX buttons and empty slots of the track panels and the mixer can open the picker too: Settings → Picker → Picker for FX buttons and empty slots. The plugin goes to the track you clicked, and into that slot with REAPER's option "Allow empty slots in TCP/MCP FX lists". While REAPER's FX browser is open, or with Option (Alt or Ctrl on Windows and Linux) held, REAPER answers the click as usual
 
 ## Categories
 

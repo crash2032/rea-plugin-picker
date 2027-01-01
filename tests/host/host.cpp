@@ -25,9 +25,10 @@ static std::vector<void (*)()> g_timers; static accelerator_register_t *g_accel;
 static bool (*g_hook)(int, int); static void (*g_menu)(const char *, void *, int);
 static void logf(const char *f, ...) { va_list a; va_start(a, f); vfprintf(g_log, f, a); va_end(a); fputc('\n', g_log); fflush(g_log); }
 
+static DWORD g_closed;
 static const char *GetResourcePath() { return g_dir.c_str(); }
-static int AddRemoveReaScript(bool, int, const char *fn, bool) { logf("  script: %s (chain: '%s')", strrchr(fn, '/') ? strrchr(fn, '/') + 1 : fn, g_ext["chain"].c_str()); return 7000; }
-static HWND g_browser; static void makeBrowser();
+static int AddRemoveReaScript(bool, int, const char *fn, bool) { if (g_closed) logf("  %s after the browser closed", GetTickCount() - g_closed < 200 ? "soon" : "LATE"); g_closed = 0; logf("  script: %s (chain: '%s')", strrchr(fn, '/') ? strrchr(fn, '/') + 1 : fn, g_ext["chain"].c_str()); return 7000; }
+static HWND g_browser; static void makeBrowser(); 
 static int GetToggleCommandState(int cmd) { return cmd == 40271 ? g_browser && IsWindowVisible(g_browser) : -1; }
 static void Main_OnCommand(int cmd, int) { if (cmd == 40271) { if (!g_browser) makeBrowser(); ShowWindow(g_browser, IsWindowVisible(g_browser) ? SW_HIDE : SW_SHOW); return; } g_runs++; if (cmd != 7000) g_hook(cmd, 0); }
 static bool AddExtensionsMainMenu() { return true; }
@@ -40,8 +41,16 @@ static int CountActionShortcuts(KbdSectionInfo *, int c) { return c == g_cmds[0]
 static bool GetActionShortcutDesc(KbdSectionInfo *, int, int, char *d, int n) { snprintf(d, n, "Ctrl+P"); return true; }
 static KbdSectionInfo *SectionFromUniqueID(int) { static KbdSectionInfo s; return &s; }
 static void kbd_formatKeyName(ACCEL *a, char *s) { sprintf(s, "%s%s%s%c", a->fVirt & FCONTROL ? "Ctrl+" : "", a->fVirt & FALT ? "Alt+" : "", a->fVirt & FSHIFT ? "Shift+" : "", a->key); }
+// a mixer in the top left corner: an FX button, an empty slot, a slot with a plugin, all of track 3
+static int spotAt(int x, int y) { return y < 20 || y > 40 || x < 10 || x > 90 || x % 30 < 10 ? 0 : x / 30 + 1; }
+static MediaTrack *GetThingFromPoint(int x, int y, char *s, int n)
+{
+  POINT p = { x, y }; HWND w = WindowFromPoint(p); ScreenToClient(g_main, &p); const int k = w == g_main ? spotAt(p.x, p.y) : 0;
+  snprintf(s, n, "%s", k == 1 ? "mcp.fx" : k == 2 ? "mcp.fxlist 2" : k == 3 ? "mcp.fxlist 0 fx:0" : "arrange"); return k ? (MediaTrack *)1 : NULL;
+}
+static double GetMediaTrackInfo_Value(MediaTrack *, const char *) { return 3; }
 #define F(x) if (!strcmp(n, #x)) return (void *)x;
-static void *GetFunc(const char *n) { F(GetResourcePath) F(AddRemoveReaScript) F(Main_OnCommand) F(GetToggleCommandState) F(AddExtensionsMainMenu) F(ShowConsoleMsg) F(GetExtState) F(SetExtState) F(EnumerateSubdirectories) F(file_exists) F(CountActionShortcuts) F(GetActionShortcutDesc) F(SectionFromUniqueID) F(kbd_formatKeyName) return NULL; }
+static void *GetFunc(const char *n) { F(GetResourcePath) F(AddRemoveReaScript) F(Main_OnCommand) F(GetToggleCommandState) F(AddExtensionsMainMenu) F(ShowConsoleMsg) F(GetExtState) F(SetExtState) F(EnumerateSubdirectories) F(GetThingFromPoint) F(GetMediaTrackInfo_Value) F(file_exists) F(CountActionShortcuts) F(GetActionShortcutDesc) F(SectionFromUniqueID) F(kbd_formatKeyName) return NULL; }
 static int Register(const char *n, void *p)
 {
   if (!strncmp(n, "API_", 4)) g_api[n + 4] = p;
@@ -60,7 +69,7 @@ static str dbg(const str &c) { return ((const char *(*)(const char *))g_api["Plu
 static bool isOpen() { return !dbg("state").empty(); }
 
 static LRESULT WINAPI fxProc(HWND h, UINT m, WPARAM w, LPARAM l) { if (m == WM_COMMAND && LOWORD(w) == 1075) logf("  REAPER's own Add (from the button: %d)", l != 0); return DefWindowProc(h, m, w, l); }
-static LRESULT WINAPI browserProc(HWND h, UINT m, WPARAM w, LPARAM l) { if (m == WM_COMMAND && LOWORD(w) == 40235) logf("  the FX browser reads its categories again"); return DefWindowProc(h, m, w, l); }
+static LRESULT WINAPI browserProc(HWND h, UINT m, WPARAM w, LPARAM l) { if (m == WM_COMMAND && LOWORD(w) == 40235) logf("  the FX browser reads its categories again"); if (m == WM_COMMAND && LOWORD(w) == IDCANCEL) { logf("  the FX browser closes"); ShowWindow(h, SW_HIDE); g_closed = GetTickCount(); return 0; } return DefWindowProc(h, m, w, l); }
 static void makeBrowser()                        // as REAPER's: a menu and a search field, OK, Cancel, a tree and a list
 {
 #ifdef _WIN32
@@ -83,6 +92,8 @@ static LRESULT WINAPI mainProc(HWND h, UINT m, WPARAM w, LPARAM l)
     for (int i = 0; i < 12; i++) { RECT q = { 260 + i * 53 % 200, 60 + i * 56, 260 + i * 53 % 200 + 380, 60 + i * 56 + 48 }; b = CreateSolidBrush(c[i % 3]); FillRect(dc, &q, b); DeleteObject(b); }
     EndPaint(h, &ps); return 0;
   }
+  if (getenv("PP_MOUSE") && m >= WM_MOUSEFIRST && m <= WM_MOUSELAST) logf("  mouse %x at %d %d", m, GET_X_LPARAM(l), GET_Y_LPARAM(l));
+  if (m == WM_LBUTTONUP) { const int k = spotAt(GET_X_LPARAM(l), GET_Y_LPARAM(l)); if (k == 1 || k == 2) { const DWORD t = GetTickCount(); if (!g_browser) makeBrowser(); ShowWindow(g_browser, SW_SHOW); logf("  REAPER opens the FX browser"); if (getenv("PP_MOUSE")) logf("  took %d ms", (int)(GetTickCount() - t)); } else if (k) logf("  REAPER opens the plugin"); }
   return DefWindowProc(h, m, w, l);
 }
 static LRESULT WINAPI plugProc(HWND h, UINT m, WPARAM w, LPARAM l)
@@ -113,6 +124,17 @@ static void pump()
 #else
   SWELL_RunMessageLoop(); usleep(2000);
 #endif
+}
+static void realClick(const char *what, int x, int y, int hold, const char *key = 0)        // with the mouse of the system
+{
+  logf("%s:", what); const int before = g_runs; SetForegroundWindow(g_main); POINT p = { x, y }; ClientToScreen(g_main, &p);
+  auto wait = [](int ms) { const DWORD t = GetTickCount(); DWORD tick = 0; while (GetTickCount() - t < (DWORD)ms) { pump(); if (GetTickCount() - tick > 30) { tick = GetTickCount(); for (size_t i = 0; i < g_timers.size(); i++) if (g_timers[i]) g_timers[i](); } } };
+#ifdef _WIN32
+  SetCursorPos(p.x, p.y); wait(60); if (key) keybd_event(VK_MENU, 0, 0, 0); mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0); wait(hold); mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0); wait(700); if (key) keybd_event(VK_MENU, 0, KEYEVENTF_KEYUP, 0);
+#else
+  char c[200]; snprintf(c, sizeof(c), "xdotool mousemove %d %d", (int)p.x, (int)p.y); system(c); if (getenv("PP_MOUSE")) { system("xdotool getmouselocation >> /tmp/ml.txt 2>&1"); POINT q; GetCursorPos(&q); HWND w = WindowFromPoint(q); char t[99] = ""; if (w) GetWindowText(w, t, 99); logf("  %s; cursor %d %d over '%s' main=%d", c, (int)q.x, (int)q.y, t, w == g_main); } wait(60); if (key) system("xdotool keydown ctrl"); system("xdotool mousedown 1"); wait(hold); system("xdotool mouseup 1"); wait(700); if (key) system("xdotool keyup ctrl");
+#endif
+  logf("  picker opened: %d, browser: %s", g_runs - before, g_browser && IsWindowVisible(g_browser) ? "open" : "closed"); if (g_browser) ShowWindow(g_browser, SW_HIDE); g_ext["chain"] = "";
 }
 static HWND viewWnd() { HWND f = GetForegroundWindow(); return f; }
 static void where(const str &n, int &x, int &y) { x = y = -1; sscanf(dbg("where\t" + n).c_str(), "%d %d", &x, &y); }
@@ -219,6 +241,10 @@ static void scenario()
     for (int i = 0; i < 2; i++) { const int ok = reload(); logf("categories, browser hidden: %d, left open: %d", ok, GetToggleCommandState(40271)); }
     Main_OnCommand(40271, 0); { const int ok = reload(); logf("categories, browser open: %d, left open: %d", ok, GetToggleCommandState(40271)); } Main_OnCommand(40271, 0);
     logf("exists: file %d, folder %d, missing %d, missing folder %d, empty %d", exists(g_view.c_str()), exists(g_out.c_str()), exists((g_out + "/nothing.dll").c_str()), exists((g_out + "/no/nothing.dll").c_str()), exists("")); });
+  at(.1, [] { viewClose(false); });
+  at(.4, [] { realClick("slots off, FX button", 20, 30, 60); g_ext["fxslots"] = "1"; realClick("slots on, FX button", 20, 30, 60); realClick("empty slot", 50, 30, 60); realClick("a slot with a plugin", 80, 30, 60); realClick("empty slot, held for long", 50, 30, 1200);
+    realClick("empty slot, quick", 50, 30, 0); realClick("with Alt or Ctrl", 50, 30, 60, "k"); realClick("elsewhere", 300, 300, 60);
+    Main_OnCommand(40271, 0); for (int i = 0; i < 20; i++) { for (auto t : g_timers) if (t) t(); pump(); } logf("the browser was opened by an action: %s", IsWindowVisible(g_browser) ? "stays" : "closed"); realClick("FX button while the browser is open", 20, 30, 60); });
   at(.4, [] { logf("END"); g_quit = true; });
 }
 

@@ -81,6 +81,7 @@ function page.picker(x, y, w)
     { label = "Track input for instruments", tip = "For the first instrument on a track. A MIDI input you chose stays", choice = "midiin", names = { "Leave as it is", "All MIDI inputs", "All MIDI inputs, armed", "All MIDI inputs, armed when selected" } },
     { label = "Picker in FX windows", choice = "fxbutton", names = { "Off", "Add Picker Button", "Replace Add" },
       tip = cfg.fxbutton == 2 and (C.os == "mac" and "Option" or C.os == "win" and "Alt" or "Ctrl") .. "+click Add for REAPER's own browser" or nil },
+    { label = "Picker for FX buttons and empty slots", tip = "In the track panels and the mixer, when REAPER would open its FX browser", toggle = "fxslots" },
   })
   local act = { "Do nothing", "Add a new track" }
   y = U.group(x, y, w, "Action if no track selected", {

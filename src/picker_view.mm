@@ -1312,8 +1312,34 @@ static NSString *chainTitle(NSView *chain)
   return str(t);
 }
 
+// A press of the mouse on an FX button or an empty slot is remembered. When REAPER answers it with its FX browser, that is closed and the picker opens.
+static std::string g_spot; static double g_spotAt;
+static NSWindow *floatingBrowser() { NSView *b = (__bridge NSView *)PPFindBrowser(); return b && b.window.contentView == b && b.window.isVisible ? b.window : nil; }
+
 @interface PPChains : NSObject @end
 @implementation PPChains
+- (void)press:(NSEvent *)e
+{
+  if (e.type == NSEventTypeLeftMouseUp) { g_spotAt = CACurrentMediaTime(); return; }
+  g_spot = "";
+  if (e.type != NSEventTypeLeftMouseDown || !e.window || e.window == g_win || !g_host.slots || !g_host.slots() || floatingBrowser()) return;
+  if (e.modifierFlags & (NSEventModifierFlagOption | NSEventModifierFlagCommand | NSEventModifierFlagControl)) return;
+  const NSPoint p = [e.window convertPointToScreen:e.locationInWindow];
+  g_spot = g_host.spot((int)floor(p.x), (int)floor(p.y)); g_spotAt = CACurrentMediaTime();
+}
+- (void)front:(NSNotification *)n                               // a window has come to the front, nothing of it is on the screen yet
+{
+  if (g_spot.empty() || CACurrentMediaTime() - g_spotAt > .7) return;
+  NSWindow *w = floatingBrowser(); if (!w) return;
+  const std::string spot = g_spot; g_spot = "";
+  w.alphaValue = 0;
+  dispatch_async(dispatch_get_main_queue(), ^{
+    if (g_host.cancel) g_host.cancel((__bridge void *)w.contentView);
+    const bool gone = !w.isVisible;
+    w.alphaValue = 1;
+    if (gone) g_host.open(spot.c_str());                        // otherwise it stays, and is there to be used
+  });
+}
 - (void)click:(PPChainButton *)b { if (g_host.open) g_host.open(chainTitle(b.superview).UTF8String); }
 - (void)add:(NSButton *)b                                       // a click on Add in the "Replace Add" setting
 {
@@ -1338,6 +1364,7 @@ static NSString *chainTitle(NSView *chain)
 - (void)soon { dispatch_async(dispatch_get_main_queue(), ^{ [self scan]; }); }
 - (void)scan
 {
+  [self front:nil];                                             // the browser came without becoming the key window
   const int mode = g_host.mode ? g_host.mode() : PP_AFTER;
   for (NSWindow *w in NSApp.windows) {
     if (!w.isVisible || w == g_win) continue;
@@ -1381,7 +1408,8 @@ void PPChainInit(const PPHost *host)
   if (g_chains) return;
   g_chains = [PPChains new];
   NSNotificationCenter *nc = NSNotificationCenter.defaultCenter;
-  for (NSNotificationName n in @[ NSWindowDidBecomeKeyNotification, NSWindowDidBecomeMainNotification, NSWindowDidExposeNotification ]) [nc addObserver:g_chains selector:@selector(soon) name:n object:nil];
+  for (NSNotificationName n in @[ NSWindowDidBecomeKeyNotification, NSWindowDidBecomeMainNotification, NSWindowDidExposeNotification ]) { [nc addObserver:g_chains selector:@selector(front:) name:n object:nil]; [nc addObserver:g_chains selector:@selector(soon) name:n object:nil]; }
+  [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskLeftMouseDown | NSEventMaskLeftMouseUp | NSEventMaskRightMouseDown handler:^NSEvent *(NSEvent *e) { [g_chains press:e]; return e; }];
   NSTimer *t = [NSTimer timerWithTimeInterval:.4 target:g_chains selector:@selector(scan) userInfo:nil repeats:YES];
   t.tolerance = .1;
   [NSRunLoop.mainRunLoop addTimer:t forMode:NSRunLoopCommonModes];

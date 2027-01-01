@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.10.0
+
+- FX buttons and empty slots of the track panels and the mixer can open the picker in place of REAPER's FX browser: Settings → Picker → Picker for FX buttons and empty slots. Off by default. The plugin goes to the track you clicked, selected or not, and into that slot when REAPER allows empty slots
+
 ## 1.9.1
 
 - The picker opens at once with the last list. Changes to your plugins follow a moment later

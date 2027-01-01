@@ -38,6 +38,10 @@ struct PPHost {
   bool (*isShortcut)(void *event);                             // NSEvent, or long long[3] = message, wParam, lParam; is this key press assigned to "Plugin Picker: Open"?
   void (*title)(void *view, char *text, int size);             // window text of a REAPER view
   int (*mode)();                                               // PP_OFF, PP_AFTER or PP_REPLACE
+  // FX buttons and empty slots in the track panels and the mixer. REAPER handles the click; when that opens its FX browser, the picker takes over.
+  bool (*slots)();                                             // is it switched on?
+  void (*cancel)(void *view);                                  // presses Cancel in a window of REAPER
+  const char *(*spot)(int x, int y);                           // what is there on the screen: the argument for open(), or "" when it is neither
 };
 void PPChainInit(const PPHost *host);
 const char *PPChainFocused();                                  // title of the FX window in front, "" when it is another window

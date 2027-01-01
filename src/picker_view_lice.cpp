@@ -1643,9 +1643,39 @@ static void placeButton(ChainButton &b)
   const bool show = r.right + gap + w <= l.right + 2;           // no room: the list was made very narrow
   if (show != !!(GetWindowLong(b.wnd, GWL_STYLE) & WS_VISIBLE)) ShowWindow(b.wnd, show ? SW_SHOWNA : SW_HIDE);
 }
+// A press of the mouse on an FX button or an empty slot is remembered. When REAPER answers it with its FX browser, that is closed and the picker opens.
+static HWND floating(HWND b) { return b && IsWindow(b) && IsWindowVisible(b) && !(GetWindowLong(b, GWL_STYLE) & WS_CHILD) ? b : NULL; }
+static void slotTick(double t)
+{
+  static str spot, due; static double when, dueAt; static HWND browser; static bool held, seen, menu_;
+  if (!due.empty()) { if (t >= dueAt) { const str d = due; due = ""; g_host.open(d.c_str()); } return; }      // the browser is off the screen by now
+  if (!g_host.slots || !g_host.slots()) { spot = ""; return; }
+  bool menu = false; const int k = GetAsyncKeyState(VK_LBUTTON); const bool down = (k & 0x8000) != 0; bool press = down && !held;
+#ifdef _WIN32
+  press = press || (!held && (k & 1));                          // down and up again since the last look
+  GUITHREADINFO g = { sizeof(g) }; menu = GetGUIThreadInfo(GetCurrentThreadId(), &g) && (g.flags & (GUI_INMENUMODE | GUI_POPUPMENUMODE));
+#endif
+  const bool was = seen;
+  if (press) {                                                  // not a click in a menu: "Add FX" there is REAPER's own
+    spot = ""; POINT p; GetCursorPos(&p); bool ours = true;
+#ifdef _WIN32
+    HWND w = WindowFromPoint(p); ours = w && GetWindowThreadProcessId(w, NULL) == GetCurrentThreadId();
+#endif
+    if (!menu && !menu_ && !g_v && !was && ours && !((GetAsyncKeyState(VK_MENU) | GetAsyncKeyState(VK_CONTROL)) & 0x8000)) spot = g_host.spot(p.x, p.y);
+  }
+  if (down || press) when = t;
+  if (!spot.empty() && t - when > .7) spot = "";
+  if (!browser || !IsWindow(browser)) browser = spot.empty() ? NULL : (HWND)PPFindBrowser();
+  seen = floating(browser) != NULL; held = down; menu_ = menu;
+  if (spot.empty() || !seen || was) return;
+  due = spot; dueAt = t + .05; spot = ""; seen = false;
+  g_host.cancel((void *)browser);
+  if (floating(browser)) due = "";                              // it did not close: leave it to the user
+}
 void PPChainTick()                                              // called by REAPER's timer
 {
   static double last; const double t = now();
+  slotTick(t);
   for (ChainButton &b : g_buttons) placeButton(b);
   if (t - last < .4) return;
   last = t;

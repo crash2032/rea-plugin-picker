@@ -8,6 +8,7 @@
   #include <sys/stat.h>
 #endif
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #ifdef __APPLE__
   #include "../WDL/swell/swell-types.h"
@@ -30,6 +31,8 @@ static void (*Main_OnCommand)(int cmd, int flag);
 static bool (*AddExtensionsMainMenu)();
 static void (*ShowConsoleMsg)(const char *);
 static const char *(*GetExtState)(const char *section, const char *key);
+static MediaTrack *(*GetThingFromPoint)(int x, int y, char *info, int size);
+static double (*GetMediaTrackInfo_Value)(MediaTrack *, const char *);
 static void (*SetExtState)(const char *section, const char *key, const char *value, bool persist);
 
 static const char *(*EnumerateSubdirectories)(const char *path, int idx);
@@ -286,6 +289,29 @@ static int chain_mode()                          // setting "Picker in FX window
   snprintf(path, sizeof(path), "%s/%s", script_dir(), g_items[0].script);
   return file_exists(path) ? m : PP_OFF;
 }
+static void press_cancel(void *view) { if (pSendMessage) pSendMessage((HWND)view, WM_COMMAND, IDCANCEL, 0); }
+static bool slots_on()                           // setting "Picker for FX buttons and empty slots"
+{
+  const char *s = GetThingFromPoint && GetMediaTrackInfo_Value && GetExtState ? GetExtState("PluginPicker", "fxslots") : "";
+  if (!s || strcmp(s, "1")) return false;
+  char path[4400];
+  snprintf(path, sizeof(path), "%s/%s", script_dir(), g_items[0].script);
+  return file_exists(path);
+}
+// "tcp.fx", "mcp.fxin" (input FX) and "mcp.fxlist 3" are ours, "mcp.fxlist 3 fx:3" has a plugin in it
+static const char *slot_at(int x, int y)         // "spot:" number of the track, -1 for the master : 1 for input FX : slot or -1
+{
+  static char out[64]; char info[256] = ""; out[0] = 0;
+  MediaTrack *t = GetThingFromPoint(x, y, info, sizeof(info));
+  const char *p = strstr(info, "cp.fx"); int slot = -1;
+  if (!t || !p) return out;
+  p += 5;
+  const bool rec = !strcmp(p, "in");
+  if (!strncmp(p, "list ", 5)) { if (p[5] < '0' || p[5] > '9' || strchr(p + 5, ' ')) return out; slot = atoi(p + 5); }
+  else if (*p && !rec) return out;
+  snprintf(out, sizeof(out), "spot:%d:%d:%d", (int)GetMediaTrackInfo_Value(t, "IP_TRACKNUMBER"), rec, slot);
+  return out;
+}
 static bool chain_shortcut(void *event)
 {
   if (!CountActionShortcuts || !GetActionShortcutDesc || !SectionFromUniqueID || !kbd_formatKeyName) return false;
@@ -369,6 +395,8 @@ EXPORT int ReaperPluginEntry(HINSTANCE, reaper_plugin_info_t *rec)
   *(void **)&AddExtensionsMainMenu = rec->GetFunc("AddExtensionsMainMenu");
   *(void **)&ShowConsoleMsg        = rec->GetFunc("ShowConsoleMsg");
   *(void **)&GetExtState           = rec->GetFunc("GetExtState");
+  *(void **)&GetThingFromPoint     = rec->GetFunc("GetThingFromPoint");
+  *(void **)&GetMediaTrackInfo_Value = rec->GetFunc("GetMediaTrackInfo_Value");
   *(void **)&SetExtState           = rec->GetFunc("SetExtState");
   *(void **)&CountActionShortcuts  = rec->GetFunc("CountActionShortcuts");
   *(void **)&GetActionShortcutDesc = rec->GetFunc("GetActionShortcutDesc");
@@ -417,7 +445,7 @@ EXPORT int ReaperPluginEntry(HINSTANCE, reaper_plugin_info_t *rec)
     rec->Register("hookcustommenu", (void *)menuHook);
     AddExtensionsMainMenu();
   }
-  static const PPHost host = { chain_open, chain_shortcut, chain_title, chain_mode };
+  static const PPHost host = { chain_open, chain_shortcut, chain_title, chain_mode, slots_on, press_cancel, slot_at };
   PPChainInit(&host);
   return 1;
 }

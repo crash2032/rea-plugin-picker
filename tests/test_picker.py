@@ -53,6 +53,8 @@ for title,name,rec,label in (('FX: Track 1 "Track 9 (input FX chain)"','Track 9 
     s.ext['chain']=title; go(); assert 'chain' not in s.ext and (not label or s.target=='Add to: '+label),s.target
     send('add','TDR Nova',0); a=adds(s); assert len(a)==1 and a[0][2]==name and a[0][4]==rec,(title,a); s.step(200); over(); assert [l for l in s.log if l[0]=='show'][-1][2]==1
 s.ext['chain']='FX: Item "x"'; go(); send('add','TDR Nova',0); assert any(l[0]=='takeadd' for l in s.log) and ('takeshow',0,1) in s.log; over()
+s.ext['chain']='spot:2:0:-1'; go(); assert s.target=='Add to: Track 2' or s.target.startswith('Add to: 2 '),s.target; assert 'input' not in s.target; send('add','TDR Nova',0); s.step(200); assert adds(s)[-1][2]==s.tracks[1]['name'] and ('show',s.tracks[1]['fx'][-1],3) in s.log; over()      # a click on an FX button: the plugin in a window of its own
+s.ext['chain']='spot:-1:0:3'; go(); assert s.target=='Add to: Master'; s.events.append('close'); over(); s.ext['chain']='spot:1:1:-1'; go(); assert s.target.endswith('(input FX)'); s.events.append('close'); over()
 s.ext['chain']='FX: Track 77'; go(); assert '77' not in s.target; s.events.append('close'); over(); s.tracks[0]['name']='Vocal'
 # a plugin that does not load
 s.tracks[0]['sel']=True; s.fails={f[0] for f in s.fx}; go(); send('add','TDR Nova',0); assert s.box and not s.open; over(); s.fails=set()

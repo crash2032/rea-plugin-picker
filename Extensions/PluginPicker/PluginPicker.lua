@@ -73,8 +73,12 @@ local function insert_chain(p, keep)
 end
 
 local function insert(p, tracks, newtrack, keep)
-  if dest and not tracks and not newtrack then return insert_chain(p, keep) end
-  local tr, fx = C.insert(p, tracks or C.targets(), newtrack)
+  local slot
+  if dest and not tracks and not newtrack then
+    if not dest.spot or dest.rec or not r.ValidatePtr2(0, dest.tr, "MediaTrack*") then return insert_chain(p, keep) end
+    tracks, slot = { dest.tr }, dest.slot                          -- there is no FX window: as usual, only the track is given
+  end
+  local tr, fx = C.insert(p, tracks or C.targets(), newtrack, slot)
   if not tr then
     if not fx then if mode ~= "ui" then finish() end return end      -- nowhere to add it
     if mode == "ui" then r.PluginPicker_ViewSay(fx) else r.MB(fx, "Plugin Picker", 0); finish() end

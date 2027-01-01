@@ -31,6 +31,7 @@ C.defaults = {
   midiin = 1,                               -- an instrument added to a track: 0 leaves its input, 1 all MIDI inputs, 2 also arms it, 3 arms it whenever it is selected
   notrack = 0,                              -- effect, no track selected: 0 does nothing, 1 adds a new track
   notrackinst = 0,                          -- the same for an instrument; until it is set, notrack counts
+  fxslots = 0,                              -- 1: FX buttons and empty slots of the track panels and the mixer open the picker
   fxbutton = 1,                             -- FX windows: 0 no button, 1 a Picker button after Remove, 2 the Add button opens the picker
   closeadd = 1, openfx = 1, blur = 1, autocap = 1,
   delay = 15,        -- tenths of a second before a preview is taken
@@ -799,6 +800,11 @@ C.add_fx = add_fx
 -- The FX chain a window belongs to, from its title: { tr, rec, take, label }, or nil.
 function C.chain(title)
   if not title or title == "" then return end
+  local num, rec, slot = title:match("^spot:(%-?%d+):(%d):(%-?%d+)$")      -- a click on an FX button or an empty slot
+  if num then
+    local tr = num == "-1" and r.GetMasterTrack(0) or r.GetTrack(0, num - 1)
+    return tr and { tr = tr, rec = rec == "1", slot = tonumber(slot), spot = true, label = C.track_label(tr) .. (rec == "1" and " (input FX)" or "") }
+  end
   local plain = title:gsub('".*"', "")                       -- without the track or item name
   local master = r.GetMasterTrack(0)
   if plain:find("^FX: Monitoring") then return { tr = master, rec = true, label = "Monitoring FX" } end
@@ -874,7 +880,9 @@ function C.used(p)
 end
 
 -- Adds the plugin to the given tracks. Returns track, fx index of the first one, or nil and a message.
-function C.insert(p, tracks, newtrack)
+-- slot: the one that was clicked. It counts while REAPER allows empty slots between plugins, otherwise a plugin goes to the next free one
+function C.insert(p, tracks, newtrack, slot)
+  if slot and (slot < 0 or r.GetToggleCommandState(40147) ~= 1) then slot = nil end
   if #tracks == 0 and not newtrack then return end
   r.Undo_BeginBlock2(0)
   r.PreventUIRefresh(1)
@@ -889,9 +897,14 @@ function C.insert(p, tracks, newtrack)
   local ftr, ffx
   for _, tr in ipairs(tracks) do
     -- an instrument goes in front of the effects, unless the channel already has one
-    local first = p.inst and r.TrackFX_GetInstrument(tr) < 0
-    local idx = add_fx(tr, p, first and -1000 or -1)
-    if first and idx >= 0 then midi_input(tr) end
+    local new = p.inst and r.TrackFX_GetInstrument(tr) < 0
+    local first = new and not slot
+    local at
+    if slot and r.TrackFX_GetCount(tr) == 0 then at = 0
+    elseif slot then at = (select(2, r.TrackFX_GetNamedConfigParm(tr, slot, "chain_slot_to_index")) or ""):match("^empty:(%d+)") end      -- between which plugins it is
+    local idx = add_fx(tr, p, first and -1000 or at and -1000 - at or -1)
+    if new and idx >= 0 then midi_input(tr) end
+    if at and idx >= 0 then r.TrackFX_SetNamedConfigParm(tr, idx, "slot_hint", tostring(slot)) end
     if idx >= 0 and not ftr then ftr, ffx = tr, idx end
   end
   r.PreventUIRefresh(-1)
