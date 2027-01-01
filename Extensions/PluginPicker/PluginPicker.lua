@@ -40,7 +40,17 @@ local mode, job, wait = "ui", nil, nil     -- cold | ui | drag | insert | captur
 local changed                              -- something was added or photographed: Stream Deck shows that too
 local function finish() mode = "done"; if changed then changed = nil; write_view() end end
 local function close(animated) r.PluginPicker_ViewClose(animated and true or false) end
-local function refresh() load_list(); write_view(); r.PluginPicker_ViewRefresh(FILE) end
+local load                                 -- the list is being read in small parts while the last one is on screen
+local function refresh() load = nil; load_list(); write_view(); r.PluginPicker_ViewRefresh(FILE) end
+local function read_later()
+  load = C.slowly(function()
+    load_list()
+    if C.update_view(list, target_text()) then r.PluginPicker_ViewRefresh(FILE) end
+  end)
+end
+local function read_on(s)                  -- s: for how long, nil: to the end
+  if load and load(s) then load = nil end
+end
 
 local function insert_chain(p, keep)
   local fx, err = C.insert_chain(p, dest)
@@ -149,7 +159,10 @@ local function events()
     for v in (s .. "\t"):gmatch("([^\t]*)\t") do f[#f+1] = v end
     if plain[f[1]] then plain[f[1]]()
     elseif f[1] == "thumb" then C.set("thumb", tonumber(f[2]))
-    elseif on[f[1]] and byuid[f[2]] then on[f[1]](byuid[f[2]], table.unpack(f, 3)) end
+    elseif on[f[1]] then
+      read_on()
+      if byuid[f[2]] then on[f[1]](byuid[f[2]], table.unpack(f, 3)) end
+    end
     if mode == "done" then return end
   end
 end
@@ -178,6 +191,7 @@ local function loop()
   end
   if mode == "ui" then
     events()
+    if mode == "ui" and load and r.time_precise() > wait then read_on(.008) end
     if mode == "ui" then r.PluginPicker_ViewTarget(target_text()) end
   elseif mode == "drag" then
     local tr = r.GetTrackFromPoint(r.GetMousePosition())
@@ -214,11 +228,15 @@ r.atexit(function() options(8); if mode ~= "insert" then close(true) end end)
 local f, a, q = r.GetExtState("PluginPicker", "view"):match("^(.-)\n(%d+)\n(.*)$")   -- back from "Update Preview"
 r.DeleteExtState("PluginPicker", "view", false)
 local state = f and { filter = f, offset = a, query = q }
-if C.cold() then                           -- the first look at REAPER's plugin list can take long: show the last list meanwhile
-  local some = C.write_old_view(target_text(), state)
+local cold = C.cold()                      -- the first look at REAPER's plugin list can take long
+local some = (cold or not state) and C.write_old_view(target_text(), state)      -- the last list is on screen at once. Not after "Update Preview": it has the old picture
+if some or cold then
   if not r.PluginPicker_ViewOpen(FILE) then return end
-  r.PluginPicker_ViewSay(some and "Updating the plugin list…" or "Reading the plugin list. The first time can take a while…")
-  mode, wait = "cold", r.time_precise() + .35
+  wait = r.time_precise() + .35            -- until it has opened
+  if cold then
+    r.PluginPicker_ViewSay(some and "Updating the plugin list…" or "Reading the plugin list. The first time can take a while…")
+    mode = "cold"
+  else read_later() end
 else
   load_list()
   write_view(state)

@@ -382,9 +382,10 @@ struct Item {
 };
 typedef std::shared_ptr<Item> ItemP;
 struct Data {
-  std::vector<ItemP> items; std::map<str, str> opt; std::vector<str> inst, fx, allInst, allFx;
+  std::vector<ItemP> items; std::map<str, str> opt; std::vector<str> inst, fx, allInst, allFx, dirs; px_t dirColor = 0xFFFFFF;
   double num(const char *k) const { auto i = opt.find(k); return i == opt.end() ? 0 : atof(i->second.c_str()); }
   str text(const char *k) const { auto i = opt.find(k); return i == opt.end() ? str() : i->second; }
+  px_t color(const str &k) const { return std::find(dirs.begin(), dirs.end(), k) != dirs.end() ? dirColor : 0xFFFFFF; }      // folders can have their own
   bool offers(const str &k) const                              // there is such a name below the plugins
   {
     if (k == "all") return num("noall") == 0;
@@ -415,6 +416,7 @@ static bool readData(const char *path, Data &d)
       d.items.push_back(p);
     }
   }
+  d.dirs = split(d.text("dirs"), '|'); const str col = d.text("dircolor"); if (!col.empty()) d.dirColor = (px_t)strtoul(col.c_str(), 0, 16) & 0xFFFFFF;
   return true;
 }
 static int score(const Item &p, const str &q)
@@ -550,7 +552,7 @@ struct View {
   Data data; std::vector<ItemP> gone;
   str filter = "all", query, latin, hot; double thumb = 120;
   int W = 0, H = 0; double doc = 0, stripH = 0;
-  Spring scroll, reveal, zoom, lens, plate, plateY; double wheelW = 13; bool scrolling = false; double scrollT = 0;
+  Spring scroll, reveal, zoom, lens, plate, plateY; double wheelW = 13; bool scrolling = false; double wheelT = 0;       // wheelT: the last touch of the wheel
   ItemP hover, sel, pressed, dragged, menuItem; POINT downAt = { 0, 0 }, mouse = { -1, -1 };
   bool closing = false, popup = false, dirty = true, gearHot = false, scanHot = false, swapHot = false, ghost = false; double born = 0, last = 0, lostAt = 0;
   str target, said, tagName, tagInfo, label, scanText; double sayUntil = 0, plateX = 0, plateW = 0;
@@ -721,7 +723,7 @@ static void lift(const ItemP &p, bool big)
   double cx = p->fx + p->fw / 2, cy = p->fy + p->fh / 2;
   cx = std::max(sx + w / 2 + 12 * S, std::min(sx + v.W - w / 2 - 12 * S, cx));
   cy = std::max(h / 2 + 12 * S, std::min(v.H - v.stripH - h / 2 - (big ? 56 : -20) * S, cy));
-  p->x.to = cx; p->y.to = cy; p->s.to = z; p->ring.to = 1; p->z = 100; p->stiff = 20.5;
+  p->x.to = cx; p->y.to = cy; p->s.to = z; p->ring.to = 1; p->z = 100; p->stiff = 40;
   if (big && p->has) {
     const ItemP me = p; const str path = p->big; const double s = S, cut = p->cut(v.crop()); const int tw = (int)(w + .5), th = (int)(h + .5); PicP src = p->src;
     job(true, [=] { PicP in = decode(path, 1400, cut); if (!in) in = src; if (!in) return; PicP t = bake(in, tw, th, s, .8, 11 * s); done([=] { if (g_v && g_v->hover == me) { me->hero = t; g_v->dirty = true; } }); });
@@ -737,7 +739,7 @@ static void endHover()
 {
   View &v = *g_v; ItemP p = v.hover; if (!p) return;
   v.hover = nullptr;
-  p->x.to = p->fx + p->fw / 2; p->y.to = p->fy + p->fh / 2; p->s.to = 1; p->ring.to = 0; p->z = 50; p->stiff = 19.5; p->hero = nullptr;
+  p->x.to = p->fx + p->fw / 2; p->y.to = p->fy + p->fh / 2; p->s.to = 1; p->ring.to = 0; p->z = 50; p->stiff = 32; p->hero = nullptr;
   v.plate.to = 0; paintStrip(); wake();
 }
 static ItemP itemAt(double x, double y)
@@ -750,9 +752,12 @@ static bool overGear(double x, double y) { return x > g_v->W - 100 * S && y > 10
 static bool overScan(double x, double y) { return !g_v->scanText.empty() && x > g_v->W - 118 * S - widthOf(g_v->scanText, 13 * S, false) - 8 * S && x < g_v->W - 104 * S && y > 10 * S && y < 44 * S; }
 static str swapText() { return g_v->data.text("switch"); }
 static bool overSwap(double x, double y) { const str t = swapText(); return !t.empty() && x > g_v->W - 26 * S - widthOf(t, 13 * S, false) && y > g_v->H - 44 * S; }
+// The list has all but stopped: the plugin under the cursor can light up, the last pixels are not waited for
+static bool settled() { View &v = *g_v; return fabs(v.scroll.to - v.scroll.v) < 6 * S && now() - v.wheelT > .07; }
 static void hoverAt(double x, double y)
 {
   View &v = *g_v;
+  if (v.scrolling && settled()) v.scrolling = false;
   if (v.scrolling || v.pressed || v.dragged || v.closing || v.popup) return;
   const str hot = stripAt(x, y); if (hot != v.hot) { v.hot = hot; paintStrip(); wake(); }
   const bool g = overGear(x, y), c = overScan(x, y), o = overSwap(x, y); if (g != v.gearHot || c != v.scanHot || o != v.swapHot) { v.gearHot = g; v.scanHot = c; v.swapHot = o; v.dirty = true; wake(); }
@@ -795,7 +800,7 @@ static void choose(str cat) { View &v = *g_v; if (cat == v.filter && v.query.emp
 static void type(const str &q) { View &v = *g_v; v.query = q; v.latin = latinKeys(lower(q)); layoutAll(true, false); }
 
 // ---- scrolling
-static void glide(double x, double w) { View &v = *g_v; if (!v.scrolling) { v.scrolling = true; if (v.hover != v.sel || !v.sel) endHover(); } v.wheelW = w; v.scroll.to = std::max(0., std::min(v.maxX(), x)); askVisible(false); wake(); }
+static void glide(double x, double w) { View &v = *g_v; if (!v.scrolling) { v.scrolling = true; if (v.hover != v.sel || !v.sel) endHover(); } v.wheelW = w; v.wheelT = now(); v.scroll.to = std::max(0., std::min(v.maxX(), x)); askVisible(false); wake(); }
 static void wheel(int delta, bool sideways)
 {
   View &v = *g_v; if (v.dragged || v.popup || v.closing) return;
@@ -809,7 +814,7 @@ static void wheel(int delta, bool sideways)
 #endif
   const bool fine = delta % 120 != 0;                           // touchpads and free wheels report small steps
   if (v.sel && v.hover == v.sel) { endHover(); v.sel = nullptr; }
-  glide(v.scroll.to - delta * (fine ? .9 : .75) * S, fine ? 45 : 18);
+  glide(v.scroll.to - delta * (fine ? .9 : 1.25) * S, fine ? 45 : 32);
 }
 static void step(int dx, int dy)
 {
@@ -829,13 +834,13 @@ static void step(int dx, int dy)
 }
 
 // ------------------------------------------------------------------ drawing
-// White text as a picture, with its shadow. Laying out letters is slow, drawing the picture again is not.
+// Text as a picture, with its shadow. Laying out letters is slow, drawing the picture again is not.
 static std::map<str, PicP> g_texts;
-static PicP textPic(const str &s, double size, bool bold, bool shadow)
+static PicP textPic(const str &s, double size, bool bold, bool shadow, px_t col = 0xFFFFFF)
 {
   auto &cache = g_texts; static double scale;
   if (scale != S || cache.size() > 1500) { cache.clear(); scale = S; }
-  char k[32]; snprintf(k, sizeof(k), "%d|", (int)(size + .5) * 4 + bold * 2 + shadow);
+  char k[48]; snprintf(k, sizeof(k), "%d|%x|", (int)(size + .5) * 4 + bold * 2 + shadow, (unsigned)col);
   PicP &o = cache[k + s]; if (o) return o;
   Font &f = font(size, bold); const int o1 = shadow ? std::max(1, (int)(S + .5)) : 0, w = widthOf(s, size, bold) + 4, h = f.f.GetLineHeight() + 4;
   static LICE_MemBitmap b; b.resize(w, h); LICE_Clear(&b, 0);
@@ -846,7 +851,7 @@ static PicP textPic(const str &s, double size, bool bold, bool shadow)
   auto ink = [&](int x, int y) { return y < 0 || y >= h ? 0. : (d[(size_t)y * span + x] >> 8 & 255) / 255.; };
   for (int y = 0; y < o->h; y++) for (int x = 0; x < w; x++) {
     const double a = ink(x, y), sh = shadow ? 1 - (1 - .45 * ink(x, y - o1)) * (1 - .45 * ink(x, y - 2 * o1)) : 0, A = a + sh * (1 - a);
-    const px_t c = A > 0 ? (px_t)(a / A * 255 + .5) : 0; o->d[(size_t)y * w + x] = (px_t)(A * 255 + .5) << 24 | c << 16 | c << 8 | c;
+    auto c = [&](int at) { return A > 0 ? (px_t)(a / A * (col >> at & 255) + .5) << at : 0; }; o->d[(size_t)y * w + x] = (px_t)(A * 255 + .5) << 24 | c(16) | c(8) | c(0);
   }
   return o;
 }
@@ -855,13 +860,13 @@ struct Op { enum { EDITOR, FILL, PUT, SCALED, RECTANGLE } kind; PicP p; double x
 static std::vector<Op> g_ops;
 static void opPut(const PicP &p, int x, int y, double alpha) { if (alpha > .003 && y < g_v->H && y + p->h > 0 && x < g_v->W && x + p->w > 0) g_ops.push_back({ Op::PUT, p, (double)x, (double)y, 0, 0, 0, 0, alpha, 0 }); }
 static void opRect(double x, double y, double w, double h, double r, double line, px_t col, double alpha) { if (alpha > 0) g_ops.push_back({ Op::RECTANGLE, nullptr, x, y, w, h, r, line, alpha, col }); }
-static void drawText(const str &s, double x, double y, double size, bool bold, double alpha, bool shadow, int align = 0)     // y: centre; align 0 left, 1 centre, 2 right
+static void drawText(const str &s, double x, double y, double size, bool bold, double alpha, bool shadow, int align = 0, px_t col = 0xFFFFFF)     // y: centre; align 0 left, 1 centre, 2 right
 {
   if (s.empty() || alpha <= .01) return;
   const int w = widthOf(s, size, bold), h = font(size, bold).f.GetLineHeight();
   const int l = (int)floor((align == 1 ? x - w / 2. : align == 2 ? x - w : x) + .5), t = (int)floor(y - h / 2. + .5);
   if (l > g_v->W || l + w < 0) return;
-  opPut(textPic(s, size, bold, shadow), l, t, alpha);
+  opPut(textPic(s, size, bold, shadow, col), l, t, alpha);
 }
 // The name on the card of a plugin without a picture becomes part of the card.
 static void writeName(Pic &t, const str &name)
@@ -924,7 +929,10 @@ static void describe()                                          // what is on th
   for (ItemP &p : v.data.items) if (p->shown) { if (p->z) top.push_back(p.get()); else drawItem(*p, rv, v.zoom.v); }
   std::stable_sort(top.begin(), top.end(), [](Item *x, Item *y) { return x->z < y->z; });
   for (Item *p : top) if (p->z < 100) drawItem(*p, rv, v.zoom.v);
-  for (auto &l : v.labels) drawText(l.name, l.x.v, l.y.v, l.size.v * S, false, l.lit.v * rv, true, 1);
+  for (auto &l : v.labels) {
+    const px_t c = v.data.color(l.key); const double a = c == 0xFFFFFF ? l.lit.v : .85 + (l.lit.v - .62) * .15 / .38;      // a color is darker than white
+    drawText(l.name, l.x.v, l.y.v, l.size.v * S, false, a * rv, true, 1, c);
+  }
   const double mid = v.W / 2.;
   if (v.lens.v > .01) opPut(lensPic(), (int)floor(mid - 9 * S - 2 + .5), (int)floor(20 * S - 2 + .5), v.lens.v * .9 * rv);       // magnifying glass
   if (!v.query.empty()) {
@@ -1019,13 +1027,13 @@ static void frameTick()
     if (v.benchZoom) v.zoom.set(1.06 + .05 * cos((t - v.benchFrom) * 5)); else v.scroll.set(v.maxX() * (.5 - .5 * cos((t - v.benchFrom) * 3))); askVisible(false); move = true;
     if (t > v.benchTo) { char b[160]; snprintf(b, sizeof(b), "%.1f fps, worst %.1f ms, drawing %.2f ms, showing %.2f ms", v.frames / (t - v.benchFrom), v.worst * 1000, v.drawT / std::max(1, v.draws) * 1000, v.showT / std::max(1, v.draws) * 1000); v.benchText = b; v.benchTo = 0; }
   }
-  if (v.scroll.step(dt, v.wheelW, .3)) { move = true; v.scrollT = t; }
-  else if (v.scrolling && t - v.scrollT > .06) { v.scrolling = false; move = true; if (!v.hover) hoverAt(v.mouse.x, v.mouse.y); }
+  if (v.scroll.step(dt, v.wheelW, .3)) move = true;
+  if (v.scrolling && settled()) { v.scrolling = false; move = true; if (!v.hover) hoverAt(v.mouse.x, v.mouse.y); }
   if (v.scrolling) move = true;
-  move |= v.reveal.step(dt, v.closing ? 26 : 18, .003); move |= v.zoom.step(dt, v.closing ? 22 : 13, .0005); move |= v.lens.step(dt, 20, .01);
-  move |= v.plate.step(dt, 20, .01); move |= v.plateY.step(dt, 20, .2);
+  move |= v.reveal.step(dt, v.closing ? 26 : 28, .003); move |= v.zoom.step(dt, v.closing ? 22 : 20, .0005); move |= v.lens.step(dt, 20, .01);
+  move |= v.plate.step(dt, 32, .01); move |= v.plateY.step(dt, 32, .2);
   for (ItemP &p : v.data.items) if (p->shown) {
-    bool m = p->x.step(dt, p->stiff, .1); m |= p->y.step(dt, p->stiff, .1); m |= p->s.step(dt, p->stiff, .0008); m |= p->a.step(dt, 20, .01); m |= p->ring.step(dt, 24, .01);
+    bool m = p->x.step(dt, p->stiff, .1); m |= p->y.step(dt, p->stiff, .1); m |= p->s.step(dt, p->stiff, .0008); m |= p->a.step(dt, 20, .01); m |= p->ring.step(dt, 45, .01);
     if (!m && p->z == 50) p->z = 0;
     if (!m && !p->on && p->a.to == 0) p->shown = false;
     move |= m;

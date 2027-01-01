@@ -1,7 +1,7 @@
 """The controller script against a stand-in for REAPER and for the overlay (the overlay itself is tested in REAPER)."""
 from helpers import *
 install(); s=Sim(vw=1440,vh=900); wire(s); P='PluginPicker.lua'
-def go(): s.log.clear(); s.events=[]; s.said=s.box=None; s.run(P); s.step(2 if s.ext.get('listed') else 16); assert s.open
+def go(): s.log.clear(); s.events=[]; s.said=s.box=None; s.run(P); s.step(16); assert s.open
 def send(ev,name=None,*a,n=12): s.events.append('\t'.join([ev]+([s.view['fx'][name]['uid']] if name else [])+[str(x) for x in a])); s.step(n)
 def over(): s.step(3); assert s.dead and not s.open
 def cats(n='HardStop'): return s.view['fx'][n]['cats']
@@ -190,15 +190,16 @@ def cats(**k):
     q.ext['page']='categories'; q.run('PluginPicker_Settings.lua'); q.step(3); q.keys=[27]; q.step(2); q.ext.pop('page',None); q.run(P); q.step(16); v=q.view; q.events.append('close'); q.step(20); return v
 base=cats(folders='0',js='1'); os.remove(D+'plugins.tsv'); base=cats(); assert base['cats']['fx']==['Dynamics','EQ','Other'] and base['cats']['inst']==['Instruments']
 v=cats(folders='1'); f=v['fx']; assert f['Alpha']['cats']=='EQ|My EQs|Dynamics|2nd' and f['Echo']['cats']=='My EQs' and f['Delta']['cats']=='Instruments|Moved / here|Smart' and f['Beta']['cats']=='EQ|Dynamics|Smart' and f['Gamma']['cats']=='Smart',{k:x['cats'] for k,x in f.items()}
-assert v['cats']['fx']==['2nd','Dynamics','EQ','Moved / here','My EQs','Smart'] and v['cats']['inst']==['Instruments'] and v['cats']['allfx']==['Dynamics','EQ','Other'],v['cats']
-v=cats(native='0'); f=v['fx']; assert f['Alpha']['cats']=='My EQs|dynamics|2nd' and f['Beta']['cats']=='Smart' and f['Delta']['cats']=='Instruments|Moved / here|Smart' and v['cats']['fx']==['2nd','dynamics','Moved / here','My EQs','Smart'],v['cats']
+assert v['cats']['fx']==['My EQs','Dynamics','Moved / here','Smart','2nd','EQ']      # folders first, as REAPER has them
+assert True and v['cats']['inst']==['Instruments'] and v['cats']['allfx']==['Dynamics','EQ','Other'],v['cats']
+v=cats(native='0'); f=v['fx']; assert f['Alpha']['cats']=='My EQs|dynamics|2nd' and f['Beta']['cats']=='Smart' and f['Delta']['cats']=='Instruments|Moved / here|Smart' and v['cats']['fx']==['My EQs','dynamics','Moved / here','Smart','2nd'],v['cats']
 # settings: the second switch is there only with folders, a folder can be switched off, a category set in the picker stays
 q.ext.update(folders='0',native='1'); q.ext['page']='categories'; q.run('PluginPicker_Settings.lua'); q.step(3); assert not q.sees('Include REAPER Categories'); q.hit('Include User Folders'); q.step(2); assert q.ext['folders']=='1'; q.hit('Include REAPER Categories'); assert q.ext['native']=='0'; q.shot('/tmp/folders.png')
 q.pick('Only selected'); q.hit('All categories'); q.step(2); q.hit('My EQs'); q.keys=[27]; q.step(2); v=read_view(D+'view.tsv'); assert 'My EQs' not in v['cats']['fx'] and 'Smart' in v['cats']['fx'] and v['fx']['Echo']['cats']=='My EQs'
 q.run(P); q.step(16); q.events.append('cat\t'+q.view['fx']['Echo']['uid']+'\tMine'); q.step(3); assert q.view['fx']['Echo']['cats']=='Mine|My EQs' and 'Mine' in q.view['cats']['allfx']
 # the button in the corner of the picker: folders, categories, and off
 q.ext.update(folders='0',native='1',catmode='0'); q.events.append('close'); q.step(3); q.run(P); q.step(16); assert q.view['opt']['switch']=='Show Folders' and 'EQ' in q.view['cats']['fx']
-q.events.append('switch'); q.step(3); assert q.open and (q.ext['folders'],q.ext['native'])==('1','0') and q.view['opt']['switch']=='Show Categories' and q.view['cats']['fx']==['2nd','dynamics','Mine','Moved / here','My EQs','Smart'],q.view['cats']
+q.events.append('switch'); q.step(3); assert q.open and (q.ext['folders'],q.ext['native'])==('1','0') and q.view['opt']['switch']=='Show Categories' and q.view['cats']['fx']==['My EQs','dynamics','Moved / here','Smart','2nd','Mine'],q.view['cats']
 q.events.append('switch'); q.step(3); assert (q.ext['folders'],q.ext['native'])==('0','1') and 'My EQs' not in q.view['cats']['fx']; q.ext['folders']='1'; q.events.append('close'); q.step(3); q.run(P); q.step(16); assert q.view['opt']['switch']=='Show Folders'      # both: folders first
 q.events.append('close'); q.step(3); q.ext['page']='categories'; q.run('PluginPicker_Settings.lua'); q.step(3); q.hit('Show Folders button'); assert q.ext['switch']=='0'; q.keys=[27]; q.step(2); q.run(P); q.step(16); assert q.view['opt']['switch']==''; q.ext.pop('switch')
 os.remove('/tmp/rp/reaper-fxfolders.ini'); q.events.append('close'); q.step(3); q.run(P); q.step(16); assert q.view['opt']['switch']==''
@@ -210,6 +211,7 @@ def inst(dirs=None,**ext):
     if dirs: write_folders(dirs)
     q=Sim(vw=2880,vh=1800); q.fx=IF; q.ext.update(ext); wire(q); return q
 def look(q): q.run(P); q.step(16); v=q.view; q.events.append('close'); q.step(20); return v
+def bar(v): return [c for c in v['cats']['inst']+v['cats']['fx'] if c]
 def C1(v): return {n:f['cats'] for n,f in v['fx'].items()}
 q=inst(); v=look(q); assert v['cats']=={'inst':['Instruments'],'fx':['EQ','MIDI','Other'],'allinst':['Instruments'],'allfx':['EQ','MIDI','Other']} and C1(v)['Syn']=='Instruments',v['cats']
 ON=dict(Syn='Instruments|Synth',Samp='Instruments|Sampler|Synth',Drum='Instruments|Drums',Plain='Instruments|Other',Tagless='Instruments|Other',Arp='Instruments|MIDI',Ef='EQ',No='Other'); ON['Fx Midi']='MIDI'
@@ -220,9 +222,29 @@ v=look(inst(instcats='1',catmode='1',cathide='MIDI|Synth|Other')); assert v['cat
 v=look(inst(instmode='1',insthide='Synth',catmode='1',cathide='Instruments|EQ')); assert v['cats']['inst']==['Instruments'] and v['cats']['fx']==['MIDI','Other']
 # with folders: a folder is a folder, whatever is in it; without REAPER's categories there are only folders
 F=[('Live',[('syn.vst3',3),('ef.vst3',3)]),('synth',[('samp.vst3',3)])]
-v=look(inst(F,instcats='1',folders='1')); assert v['cats']['inst']==['Drums','MIDI','Sampler','Synth','Other'] and v['cats']['fx']==['EQ','Live'] and C1(v)['Syn']=='Instruments|Synth|Live' and C1(v)['Samp']=='Instruments|Sampler|Synth',(v['cats'],C1(v))
+v=look(inst(F,instcats='1',folders='1')); assert v['cats']['inst']==['Synth','Drums','MIDI','Sampler','Other'] and v['cats']['fx']==['Live','EQ'] and C1(v)['Syn']=='Instruments|Synth|Live' and C1(v)['Samp']=='Instruments|Sampler|Synth',(v['cats'],C1(v))
 v=look(inst(F,instcats='1',folders='1',native='0')); assert v['cats']['inst']==['Instruments'] and v['cats']['fx']==['Live','synth','Other'] and C1(v)['Drum']=='Instruments',v['cats']
 os.remove('/tmp/rp/reaper-fxfolders.ini')
+# a folder called "Instruments" is there next to all the instruments, a folder in the order the user gave it stays before the categories
+F=[('Zz',[('ef.vst3',3)]),('instruments',[('syn.vst3',3),('no.vst3',3)]),('Aa',[('ef.vst3',3)])]
+for cat in ('0','1'):
+    q=inst(F,instcats='0',folders='1',native=cat); v=look(q); assert v['cats']['inst']==['All Instruments'] and v['cats']['fx'][:3]==['Zz','instruments','Aa'] and C1(v)['Syn']=='All Instruments|instruments' and C1(v)['Drum']=='All Instruments' and 'instruments' in C1(v)['No'].split('|'),(v['cats'],C1(v))
+q.ext['native']='0'; q.run(P); q.step(16); q.events.append('cat\t'+q.view['fx']['Drum']['uid']+'\tAll Instruments'); q.step(3); assert '\tInstruments\t' in open(D+'plugins.tsv').read() and q.view['fx']['Drum']['cats']=='All Instruments'; q.events.append('close'); q.step(20)
+os.remove('/tmp/rp/reaper-fxfolders.ini'); v=look(q); assert v['cats']['inst']==['Instruments'] and C1(v)['Drum']=='Instruments'
+v=look(inst(F,instcats='1',folders='1',catorder='MIDI|EQ|Drums')); assert bar(v)[:4]==['Zz','instruments','Aa','MIDI'],bar(v)
+q=inst(F,folders='1',native='0',instcats='0'); q.ext['page']='categories'; q.run('PluginPicker_Settings.lua'); q.step(3); q.pick('Only selected'); q.hit('All categories'); q.step(2); q.shot('/tmp/instdir.png'); q.hit('instruments'); q.keys=[27]; q.step(2); assert q.ext['cathide']=='instruments' and read_view(D+'view.tsv')['cats']['fx'][:2]==['Zz','Aa'] and read_view(D+'view.tsv')['cats']['inst']==['All Instruments']
+os.remove('/tmp/rp/reaper-fxfolders.ini')
+# the last list is there at once, and the plugins are read in small parts behind it. Nothing moves when nothing is new
+q=inst(); look(q); n=[0]; real=q.r_time_precise; enum=q.r_EnumInstalledFX
+def slow(i): n[0]+=1; q.now+=.003; return enum(i)
+q.r_EnumInstalledFX=slow; fresh=[]; q.run(P); R0=q.L.globals().reaper; re0=R0.PluginPicker_ViewRefresh; R0.PluginPicker_ViewRefresh=lambda f: (fresh.append(1),re0(f))[1]
+assert q.open and len(q.view['fx'])==9 and n[0]==0; q.step(11); k=n[0]; assert 0<k<9,k; q.step(12); assert n[0]==10 and not fresh,(n,fresh); q.events.append('close'); q.step(20)
+n[0]=0; q.fx=IF[1:]; q.run(P); R0=q.L.globals().reaper; re1=R0.PluginPicker_ViewRefresh; R0.PluginPicker_ViewRefresh=lambda f: (fresh.append(1),re1(f))[1]; assert len(q.view['fx'])==9; q.step(25); assert len(fresh)==1 and len(q.view['fx'])==8      # a plugin is gone
+q.events.append('close'); q.step(20); n[0]=0; q.run(P); q.step(2); assert n[0]==0; q.events.append('fav\t'+q.view['fx']['Samp']['uid']); q.step(2); assert n[0]>8 and q.view['fx']['Samp']['fav']=='1'; q.events.append('close'); q.step(20)      # a click does not wait for it
+del q.r_EnumInstalledFX
+# the color of folders: there only with folders
+q=inst(F,instcats='0',folders='0'); q.ext['page']='categories'; q.run('PluginPicker_Settings.lua'); q.step(3); assert not q.sees('Folder color'); q.hit('Include User Folders'); q.step(2); q.pick('Green'); q.hit('White'); q.step(2); assert q.ext['dircolor']=='2'; q.keys=[27]; q.step(2); o=read_view(D+'view.tsv')['opt']; assert o['dircolor']=='7fdc9c' and o['dirs']=='Zz|instruments|Aa',o
+q.run(P); assert q.view['opt']['dirs']=='Zz|instruments|Aa'; q.step(16); assert q.view['opt']['dirs']=='Zz|instruments|Aa'; q.events.append('close'); q.step(20); os.remove('/tmp/rp/reaper-fxfolders.ini'); assert look(q)['opt']['dirs']==''
 # right-click: kept apart from what was chosen while instruments had one category
 q=inst(); q.run(P); q.step(16)
 def ev(*a): q.events.append('\t'.join([a[0],q.view['fx'][a[1]]['uid'],*a[2:]])); q.step(12); return C1(q.view)
@@ -244,13 +266,12 @@ flip('VST3'); assert (q.ext['vst3'],q.ext['vst3i'])==('0','1') and found(q)==3; 
 def mi(system='macOS-arm64',page='instruments',**ext): q=inst(instcats='1',**ext); q.system=system; q.ext['page']=page; q.run('PluginPicker_Categories.lua'); q.step(4); return q
 # the order of the categories: dragged in Manage, or from the alphabet
 def left(q): return [t for t,x,y in sorted((w for w in q.words[-1] if w[1]<150*q.scale and 60*q.scale<w[2]<590*q.scale),key=lambda w:w[2]) if t!='No category']
-def bar(v): return [c for c in v['cats']['inst']+v['cats']['fx'] if c]
 def row(q,l,d=0): x,y=q.at(l,cat=True); return x,y+d
 def sort(q,l): q.pick(l); q.hit('Sort By'); q.step(2)
 q=mi('macOS-arm64',''); assert left(q)==['Drums','MIDI','Sampler','Synth','EQ','Instrument'] or left(q)==['Drums','Instrument','MIDI','Sampler','Synth','EQ'],left(q)
 q.drag('EQ',row(q,'Drums',-8),shot='/tmp/order.png'); assert left(q)[:2]==['EQ','Drums'] and q.sees('Moved EQ') and not q.ext.get('catorder'); q.drag('Synth',row(q,'MIDI',9)); assert left(q).index('Synth')==left(q).index('MIDI')+1
 q.hit('Save'); assert q.ext['catorder'].startswith('EQ|Drums') and bar(read_view(D+'view.tsv'))==['EQ','Drums','MIDI','Synth','Sampler','Other'],(q.ext['catorder'],bar(read_view(D+'view.tsv'))); assert bar(look(q))==['EQ','Drums','MIDI','Synth','Sampler','Other']
-# a category that is new since then, and a folder, come after the one before them in the alphabet
+# a category that is new since then comes after the one before it in the alphabet
 open(TAGS,'a').write('no.vst3=Echo\n'); v=look(q); assert bar(v)==['EQ','Drums','Echo','MIDI','Synth','Sampler','Other'],bar(v)
 # instruments only: the effects stay where they are; back to the alphabet there leaves the order of the effects
 q.ext['page']='instruments'; q.run('PluginPicker_Categories.lua'); q.step(4); sort(q,'Z to A'); assert q.lastmenu.endswith('!Your own order') and q.sees('Categories from Z to A'); assert [c for c in left(q) if c!='Instrument']==['Synth','Sampler','MIDI','Drums']; sort(q,'A to Z'); assert '!Z to A' in q.lastmenu; q.hit('Save'); assert bar(look(q))==['EQ','Drums','Echo','MIDI','Sampler','Synth','Other'],bar(look(q))

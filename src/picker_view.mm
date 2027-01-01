@@ -44,9 +44,10 @@ static void emit(NSString *fmt, ...)
 @interface PPData : NSObject
 @property NSMutableArray<PPItem *> *items;
 @property NSMutableDictionary<NSString *, NSString *> *opt;
-@property NSArray<NSString *> *instCats, *fxCats, *allInst, *allFx;
+@property NSArray<NSString *> *instCats, *fxCats, *allInst, *allFx, *dirs;
 - (double)num:(NSString *)k;
 - (BOOL)offers:(NSString *)k;                    // there is such a name below the plugins
+- (NSColor *)color:(NSString *)k lit:(BOOL)lit;
 - (NSString *)home;                              // the category the picker opens with, and Esc goes back to
 @end
 @implementation PPData
@@ -64,6 +65,12 @@ static void emit(NSString *fmt, ...)
   if (h.length && [self offers:h]) return h;
   if ([self offers:@"all"]) return @"all";
   return _instCats.firstObject ?: _fxCats.firstObject ?: [self offers:@"fav"] ? @"fav" : [self offers:@"recent"] ? @"recent" : @"all";
+}
+- (NSColor *)color:(NSString *)k lit:(BOOL)lit               // folders can have their own, which is darker than white
+{
+  unsigned c = 0xFFFFFF; NSString *s = _opt[@"dircolor"];
+  if (s.length && [_dirs containsObject:k]) [[NSScanner scannerWithString:s] scanHexInt:&c];
+  return [NSColor colorWithSRGBRed:(c >> 16 & 255) / 255. green:(c >> 8 & 255) / 255. blue:(c & 255) / 255. alpha:lit ? 1 : c == 0xFFFFFF ? .62 : .85];
 }
 + (PPData *)read:(NSString *)path
 {
@@ -91,6 +98,7 @@ static void emit(NSString *fmt, ...)
       [d.items addObject:p];
     }
   }
+  d.dirs = [d.opt[@"dirs"] length] ? [d.opt[@"dirs"] componentsSeparatedByString:@"|"] : @[];
   return d;
 }
 @end
@@ -409,7 +417,7 @@ static NSWindow *g_main;
     for (NSString *k in self.labels) {
       const BOOL on = [k isEqual:self.root.filter] && !self.root.query.length;
       const BOOL lit = on || [k isEqual:self.hot] || (h && !self.root.query.length && [h.cats containsObject:k]);
-      self.labels[k].foregroundColor = gray(1, lit ? 1 : .62).CGColor;
+      self.labels[k].foregroundColor = [self.root.data color:k lit:lit].CGColor;
     }
   });
 }
@@ -457,7 +465,7 @@ static NSWindow *g_main;
       const NSPoint c = NSMakePoint(x + s.width / 2, y + lh / 2);
       const double z = on ? 25. / 16 : 1;
       if (!t) {
-        t = makeText(title[k] ?: k, nf, gray(1, .62), scale * 1.6);
+        t = makeText(title[k] ?: k, nf, [d color:k lit:NO], scale * 1.6);
         t.shadowOpacity = .8; t.shadowRadius = 3; t.shadowOffset = CGSizeMake(0, 1);
         CATextLayer *nt = t;
         quiet(^{ nt.bounds = CGRectMake(0, 0, base.width, base.height); nt.position = c; nt.transform = CATransform3DMakeScale(z, z, 1); [self.layer addSublayer:nt]; });

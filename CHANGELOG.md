@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.9.1
+
+- The picker opens at once with the last list. Changes to your plugins follow a moment later
+- Windows and Linux: the mouse wheel scrolls further and faster, a plugin lights up right after scrolling, and its preview grows about twice as fast
+- Your folders keep the order they have in REAPER and come before the categories
+- A folder called "Instruments" is no longer mixed up with the category of that name, which is called All Instruments then
+- Settings → FX Categories → Folder color: the names of your folders in the picker can have a color of their own
+
 ## 1.9.0
 
 - Your own order of the categories, for effects and instruments: in Manage, hold a category and drag it to another place. The picker and Stream Deck follow

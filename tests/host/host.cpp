@@ -149,6 +149,9 @@ static void scenario()
   at(2.4, [] { logf("bench: %s", dbg("bench").c_str()); dbg("filter\tall"); });
   at(.6, [] { dbg("wheel\t-120"); dbg("wheel\t-120"); });
   at(.7, [] { logf("wheel down twice: %s", dbg("state").c_str()); dbg("wheel\t-15"); dbg("wheel\t-15"); });
+  // the plugin under the cursor lights up again soon after the wheel, not when the last pixel has come to rest
+  at(.5, [] { dbg("filter\tall"); }); at(.8, [] { mouse(WM_MOUSEMOVE, 500, 300); dbg("wheel\t-120"); });
+  at(.25, [] { int x, y; where("Massive", x, y); mouse(WM_MOUSEMOVE, x, y); logf("0.25 s after the wheel: %s", dbg("state").c_str()); dbg("wheel\t120"); });
   at(.4, [] { logf("touchpad: %s", dbg("state").c_str()); click("Clipper"); });
   at(.1, [] { dbg("shot\t" + g_out + "/w3.png"); });
   at(.8, [] { logf("%s", dbg("state").c_str()); dbg("shot\t" + g_out + "/w4.png"); });

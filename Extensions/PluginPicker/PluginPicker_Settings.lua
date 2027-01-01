@@ -129,7 +129,8 @@ function page.categories(x, y, w)
     { label = "Show", choice = "catmode", names = { "All categories", "Only selected" }, after = changed },
     { label = "Include User Folders", tip = "Your folders in REAPER's FX browser, smart folders too", toggle = "folders", after = sources },
   }
-  if cfg.folders == 1 then rows[3] = { label = "Include REAPER Categories", tip = "Without them, plugins outside of your folders are under Other", toggle = "native", after = sources } end
+  if cfg.folders == 1 then rows[3] = { label = "Include REAPER Categories", tip = "Without them, plugins outside of your folders are under Other", toggle = "native", after = sources }
+    rows[4] = { label = "Folder color", tip = "The names of your folders in the picker", choice = "dircolor", names = C.COLOR_NAMES, after = changed } end
   rows[#rows+1] = { label = "Show Folders button", tip = "At the bottom right of the picker, when you have folders", toggle = "switch", after = changed }
   y = U.group(x, y, w, nil, rows)
   y = manage(x, y, w, "categories")

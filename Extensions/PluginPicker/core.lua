@@ -24,6 +24,7 @@ C.defaults = {
   instcats = 0,                             -- 1: the picker shows the categories of instruments in place of "Instruments"
   instmode = 0,                             -- the same as catmode, for the categories of instruments
   folders = 0,                              -- 1: the folders of REAPER's FX browser are categories too
+  dircolor = 0,                             -- the names of folders in the picker: 0 white like the categories, or one of C.COLORS
   showall = 1,                              -- "All" among the categories
   switch = 1,                               -- a button in the picker that switches between folders and categories
   native = 1,                               -- with folders: 0 leaves out REAPER's own categories
@@ -34,6 +35,8 @@ C.defaults = {
   closeadd = 1, openfx = 1, blur = 1, autocap = 1,
   delay = 15,        -- tenths of a second before a preview is taken
 }
+C.COLORS = { "82b4ff", "7fdc9c", "ffd766", "ffae5e", "ff8fb6", "c3a5ff" }
+C.COLOR_NAMES = { "White", "Blue", "Green", "Yellow", "Orange", "Pink", "Purple" }
 C.cfg = {}
 function C.load_cfg()
   for k, d in pairs(C.defaults) do C.cfg[k] = tonumber(r.GetExtState("PluginPicker", k)) or d end
@@ -93,7 +96,23 @@ function C.exists(p) return r.file_exists(p) end
 
 ---------------------------------------------------------------- categories
 -- "Instruments" is fixed. Every other category is the one REAPER has for the plugin, under REAPER's own name.
+-- It is "All Instruments" while the user has a folder called "Instruments" (see C.load_list).
 C.INST, C.OTHER = "Instruments", "Other"
+-- Long work in small parts, so that the picker on screen keeps moving: step(.008) works for about 8 ms, step() to the end. True: done.
+local till
+local function breathe() if till and r.time_precise() > till and coroutine.isyieldable() then coroutine.yield() end end
+function C.slowly(fn)
+  local co = coroutine.create(fn)
+  return function(s)
+    repeat
+      till = s and r.time_precise() + s
+      local ok, err = coroutine.resume(co)
+      till = nil
+      if not ok then error(err, 0) end
+    until s or coroutine.status(co) == "dead"
+    return coroutine.status(co) == "dead"
+  end
+end
 function C.just_inst(c) c = C.lower(c); return c == "instruments" or c == "instrument" end      -- says no more than "Instruments" does
 local function abc(a, b)
   local x, y = C.lower(a), C.lower(b)
@@ -101,8 +120,10 @@ local function abc(a, b)
   return a < b
 end
 -- The order of the categories, made in Manage: "" from A to Z, "|desc" from Z to A, or their names one after the other.
--- A name that is not among them (a new category, a folder) comes after the one before it in the alphabet.
+-- A name that is not among them (a new category) comes after the one before it in the alphabet.
+-- Folders come before the categories, in the order they have in REAPER. C.dirs: name -> place.
 local names, rank, near
+C.dirs = {}
 function C.use_order(s)
   C.order, names, rank, near = s, {}, nil, {}
   if s == "" or s == "|desc" then return end
@@ -124,6 +145,8 @@ local function place(c)
 end
 function C.before(a, b)                            -- "Other" is last, always
   if (a == C.OTHER) ~= (b == C.OTHER) then return b == C.OTHER end
+  local f, g = not (rank and rank[a]) and C.dirs[a], not (rank and rank[b]) and C.dirs[b]
+  if f or g then return f and (not g or f < g) or false end
   if rank then
     local i, k = place(a)
     local j, l = place(b)
@@ -161,6 +184,7 @@ local DBF = { "ucat","unused","fav","hidden","uses","last","status","w","h","ver
 function C.load_db()
   C.db = {}
   for line in (C.read(C.data .. "/plugins.tsv") or ""):gmatch("[^\n]+") do
+    breathe()
     local f = {}
     for v in (line .. "\t"):gmatch("([^\t]*)\t") do f[#f+1] = v end
     local e = {}
@@ -239,7 +263,11 @@ local function categorize(p)                       -- without folders and withou
     for _, c in ipairs(split(tostring(own))) do if not C.just_inst(c) then t[#t+1] = c end end
     return t
   end
-  if m and m.ucat then return split(tostring(m.ucat)) end
+  if m and m.ucat then
+    local t = split(tostring(m.ucat))
+    for i, c in ipairs(t) do if p.inst and c == "Instruments" then t[i] = C.INST end end
+    return t
+  end
   if p.inst then return { C.INST } end
   if C.cfg.folders == 1 and C.cfg.native == 0 then return {} end
   return split(p.tag or "")
@@ -247,6 +275,7 @@ end
 
 -- A category chosen in the picker alone. c: "A|B", or nil for the one REAPER has.
 function C.set_cat(p, c)
+  if c == C.INST then c = "Instruments" end
   if not c then p.mem.ucat, p.mem.icat = nil, nil
   elseif p.inst and C.cfg.instcats == 1 then p.mem.icat = c else p.mem.ucat = c end
 end
@@ -375,7 +404,8 @@ function C.switch_source()
 end
 local function in_folder(f, p)
   if f.find then return smart(f.find, p.name) end
-  return f.at[slashes(p.ident)] or p.fmt:match("^vst") and f.file[base(p.ident)]
+  if not p.path then p.path, p.file = slashes(p.ident), p.fmt:match("^vst") and base(p.ident) end
+  return f.at[p.path] or p.file and f.file[p.file]
 end
 
 -- "Name Mono", "Name (Stereo)", "Name Mono/Stereo": the name without the ending, and how wide the plugin is
@@ -404,6 +434,7 @@ local function collect(wanted)
   while true do
     local ok, name, ident = r.EnumInstalledFX(i)
     if not ok then break end
+    breathe()
     i = i + 1
     local p = C.parse(name, ident or "")
     if p then
@@ -441,6 +472,8 @@ function C.load_list()
   C.load_order()
   local cfg, byuid, list = C.cfg, {}, {}
   local found, folders = collect(function(p) return (p.inst and cfg[p.fmt .. "i"] or cfg[p.fmt]) == 1 and (not p.stock or cfg.stock == 1) end)
+  C.INST, C.dirs = "Instruments", {}
+  for _, f in ipairs(folders) do if C.lower(f.name) == "instruments" then C.INST = "All Instruments" end end
   local put = {}                                    -- folders of all versions of a plugin together
   for _, p in ipairs(found) do
     for k in pairs(p.put or {}) do put[p.uid] = put[p.uid] or {}; put[p.uid][k] = true end
@@ -461,11 +494,13 @@ function C.load_list()
     if p.inst and cfg.instcats == 1 and p.own[2] then sorted = true end
     for _, c in ipairs(p.own) do spelled[C.lower(c)] = spelled[C.lower(c)] or c end
   end
-  for _, f in ipairs(folders) do                    -- a folder and a category of the same name are one
+  for i, f in ipairs(folders) do                    -- a folder and a category of the same name are one
     local k = C.lower(f.name)
     spelled[k] = spelled[k] or f.name; f.name = spelled[k]
+    C.dirs[f.name] = C.dirs[f.name] or i
   end
   for _, p in ipairs(list) do
+    breathe()
     local t = { table.unpack(p.own) }
     p.dirs = {}
     for k, f in ipairs(folders) do if put[p.uid] and put[p.uid][k] then t[#t+1] = f.name; p.dirs[f.name] = true end end
@@ -525,7 +560,8 @@ function C.shown_cats(list)
   if whole and n[C.INST] then table.insert(inst, 1, C.INST) end
   return { inst = inst, fx = fx, allinst = allinst, allfx = all, n = n, missing = missing, off = off, ioff = ioff }
 end
-function C.write_view(list, target, state)
+-- state: how the picker opens, { filter =, offset =, query = }
+local function view_text(list, target, state)
   local out = {}
   local function clean(s) return (tostring(s):gsub("[\t\r\n]", " ")) end
   local function opt(k, v) out[#out+1] = "O\t" .. k .. "\t" .. clean(v) end
@@ -538,6 +574,10 @@ function C.write_view(list, target, state)
   opt("font", C.font())
   opt("home", C.home())
   opt("noall", 1 - C.cfg.showall)
+  local dirs = {}
+  for _, l in ipairs({ shown.inst, shown.fx }) do for _, c in ipairs(l) do if C.dirs[c] then dirs[#dirs+1] = c end end end
+  opt("dirs", table.concat(dirs, "|"))
+  opt("dircolor", C.COLORS[C.cfg.dircolor] or "")
   for k, v in pairs(state or {}) do opt(k, v) end
   out[#out+1] = "C\tinst\t" .. clean(table.concat(shown.inst, "|"))
   out[#out+1] = "C\tfx\t" .. clean(table.concat(shown.fx, "|"))
@@ -552,6 +592,7 @@ function C.write_view(list, target, state)
     return a.uid < b.uid
   end)
   for _, p in ipairs(order) do
+    breathe()
     local m, cats = p.mem, {}
     for _, c in ipairs(p.cats) do                  -- switched off for instruments only, or for effects only: the other kind still shows it
       if c == C.INST or not n[c] or not (C.of_inst(p, c) and ioff or off)[c] then cats[#cats+1] = c end
@@ -559,17 +600,26 @@ function C.write_view(list, target, state)
     out[#out+1] = table.concat({ "P", p.uid, clean(p.disp), clean(p.vendor), clean(table.concat(cats, "|")), p.inst and 1 or 0, p.has and 1 or 0,
       m.w or 0, m.h or 0, m.ver or 0, m.fav or 0, m.hidden or 0, m.uses or 0, m.last or 0, p.small, p.big, clean(p.kind) }, "\t")
   end
-  return C.write(C.VIEW, table.concat(out, "\n") .. "\n")
+  return table.concat(out, "\n") .. "\n"
+end
+function C.write_view(list, target, state) return C.write(C.VIEW, view_text(list, target, state)) end
+-- Writes the file only when something in it is new, apart from how the picker was opened. True: it was.
+function C.update_view(list, target)
+  local function plain(s) return (s:gsub("O\t%a+\t[^\n]*\n", function(l) return (l:find("^O\tmissing") or l:find("^O\tswitch") or l:find("^O\tdirs")) and l or "" end)) end
+  local new, old = view_text(list, target), C.read(C.VIEW) or ""
+  if plain(new) == plain(old) then return false end
+  return C.write(C.VIEW, new)
 end
 
--- The list of the last session with today's settings, to have something on screen while REAPER reads its plugins.
+-- The last list with today's settings, to have something on screen while the plugins are read.
 function C.write_old_view(target, state)
   local old = C.read(C.VIEW) or ""
-  C.write_view({}, target, state)
-  local head, rest = {}, {}
-  for l in C.read(C.VIEW):gmatch("[^\n]+") do if l:sub(1, 1) == "O" then head[#head+1] = l end end
-  for l in old:gmatch("[^\n]+") do if l:sub(1, 1) ~= "O" then rest[#rest+1] = l end end
-  if #rest == 0 then return false end
+  local head, rest, some = {}, {}, false
+  local function keep(k) return old:match("O\t" .. k .. "\t[^\n]*") or "O\t" .. k .. "\t" end      -- these two come from the list
+  local kept = { missing = keep("missing"), dirs = keep("dirs") }
+  for l in view_text({}, target, state):gmatch("[^\n]+") do if l:sub(1, 1) == "O" then head[#head+1] = kept[l:match("^O\t(%a+)")] or l end end
+  for l in old:gmatch("[^\n]+") do if l:sub(1, 1) ~= "O" then rest[#rest+1] = l; some = some or l:sub(1, 1) == "P" end end
+  if not some then C.write_view({}, target, state) return false end
   C.write(C.VIEW, table.concat(head, "\n") .. "\n" .. table.concat(rest, "\n") .. "\n")
   return true
 end
