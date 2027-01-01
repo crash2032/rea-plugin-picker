@@ -461,9 +461,10 @@ static bool collect()                                           // runs finished
   return !q.empty();
 }
 static bool working() { std::lock_guard<std::mutex> l(g_mx); return !g_jobs.empty() || !g_done.empty(); }
-static void giveBackChains(); static void stopCrew();
+static void giveBackChains(); static void stopCrew(); static void slotQuit();
 void PPViewQuit()
 {
+  slotQuit();
   giveBackChains();
   PPViewClose(false);
   stopCrew();
@@ -1656,33 +1657,87 @@ static void placeButton(ChainButton &b)
 }
 // A press of the mouse on an FX button or an empty slot is remembered. When REAPER answers it with its FX browser, that is closed and the picker opens.
 static HWND floating(HWND b) { return b && IsWindow(b) && IsWindowVisible(b) && !(GetWindowLong(b, GWL_STYLE) & WS_CHILD) ? b : NULL; }
+#ifdef _WIN32
+// While the setting is on, a hook for this thread sees the mouse before REAPER does. From a press on such a spot until REAPER has answered it, a second
+// one sees windows before they appear: the FX browser is kept off the screen, otherwise it would flash up.
+static str g_spot; static double g_spotAt, g_backAt; static HHOOK g_mouseHook, g_showHook; static HWND g_hidden; static bool g_answered; static HRESULT g_cloak = E_FAIL;
+static HRESULT cloak(HWND h, BOOL on)
+{
+  typedef HRESULT(WINAPI * Set)(HWND, DWORD, LPCVOID, DWORD); static HMODULE m = LoadLibraryA("dwmapi.dll"); static Set set; if (m && !set) *(FARPROC *)&set = GetProcAddress(m, "DwmSetWindowAttribute");
+  return set ? set(h, 13 /* DWMWA_CLOAK */, &on, sizeof(on)) : E_FAIL;
+}
+static void uncloak() { if (g_hidden && IsWindow(g_hidden)) cloak(g_hidden, FALSE); g_hidden = NULL; g_answered = false; }
+static LRESULT CALLBACK showHook(int code, WPARAM w, LPARAM l)
+{
+  const CWPSTRUCT *c = (const CWPSTRUCT *)l;
+  if (code == HC_ACTION && !g_spot.empty() && !g_hidden && ((c->message == WM_SHOWWINDOW && c->wParam) || (c->message == WM_WINDOWPOSCHANGING && c->lParam && (((WINDOWPOS *)c->lParam)->flags & SWP_SHOWWINDOW))) &&
+      !(GetWindowLong(c->hwnd, GWL_STYLE) & WS_CHILD) && now() - g_spotAt < .7 && isBrowser(c->hwnd)) { g_hidden = c->hwnd; g_answered = false; g_cloak = cloak(g_hidden, TRUE); }
+  return CallNextHookEx(NULL, code, w, l);
+}
+static LRESULT CALLBACK mouseHook(int code, WPARAM w, LPARAM l)
+{
+  if (code == HC_ACTION) {
+    if (w == WM_LBUTTONDOWN || w == WM_LBUTTONDBLCLK || w == WM_RBUTTONDOWN) {
+      g_spot = ""; uncloak(); const MOUSEHOOKSTRUCT *m = (const MOUSEHOOKSTRUCT *)l;
+      GUITHREADINFO g = { sizeof(g) }; const bool menu = GetGUIThreadInfo(GetCurrentThreadId(), &g) && (g.flags & (GUI_INMENUMODE | GUI_POPUPMENUMODE));      // "Add FX" in a menu is REAPER's own
+      if (w != WM_RBUTTONDOWN && !menu && !g_v && g_host.slots && g_host.slots() && !((GetKeyState(VK_MENU) | GetKeyState(VK_CONTROL)) & 0x8000)) {
+        const str spot = g_host.spot(m->pt.x, m->pt.y);
+        if (!spot.empty() && !floating((HWND)PPFindBrowser())) { g_spot = spot; if (!g_showHook) g_showHook = SetWindowsHookExA(WH_CALLWNDPROC, showHook, NULL, GetCurrentThreadId()); }
+      }
+      g_spotAt = now();
+    }
+    else if (w == WM_LBUTTONUP) g_spotAt = now();
+  }
+  return CallNextHookEx(NULL, code, w, l);
+}
+static void slotQuit()
+{
+  if (g_mouseHook) UnhookWindowsHookEx(g_mouseHook); if (g_showHook) UnhookWindowsHookEx(g_showHook);
+  g_mouseHook = g_showHook = NULL; g_spot = ""; uncloak();
+}
 static void slotTick(double t)
 {
-  static str spot, due; static double when, dueAt; static HWND browser; static bool held, seen, menu_;
+  static str due; static double dueAt;
+  if (!due.empty()) { if (t >= dueAt) { const str d = due; due = ""; g_host.open(d.c_str()); } return; }
+  if (!g_host.slots || !g_host.slots()) { if (g_mouseHook || g_hidden) slotQuit(); return; }
+  if (!g_mouseHook) g_mouseHook = SetWindowsHookExA(WH_MOUSE, mouseHook, NULL, GetCurrentThreadId());
+  if (g_hidden && g_answered && t > g_backAt) uncloak();        // closed for long enough: no fading out either
+  if (g_hidden && !g_answered && g_spot.empty()) uncloak();     // another click came in between
+  if (!g_spot.empty()) {
+    HWND b = g_hidden ? floating(g_hidden) : floating((HWND)PPFindBrowser());
+    if (b) {
+      const str spot = g_spot; g_spot = ""; const bool unseen = g_hidden && SUCCEEDED(g_cloak);
+      g_host.cancel((void *)b); g_answered = true; g_backAt = now() + .4;
+      if (floating(b)) uncloak();                               // it did not close: leave it to the user
+      else if (unseen) g_host.open(spot.c_str());
+      else { due = spot; dueAt = t + .05; }                     // the picker takes a picture of the screen: first it has to be gone from there
+    }
+    else if (t - g_spotAt > .7 && !(GetAsyncKeyState(VK_LBUTTON) & 0x8000)) { g_spot = ""; uncloak(); }
+  }
+  if (g_spot.empty() && g_showHook) { UnhookWindowsHookEx(g_showHook); g_showHook = NULL; }
+}
+#else
+static void slotQuit() {}
+static void slotTick(double t)
+{
+  static str spot, due; static double when, dueAt; static HWND browser; static bool held, seen;
   if (!due.empty()) { if (t >= dueAt) { const str d = due; due = ""; g_host.open(d.c_str()); } return; }      // the browser is off the screen by now
   if (!g_host.slots || !g_host.slots()) { spot = ""; return; }
-  bool menu = false; const int k = GetAsyncKeyState(VK_LBUTTON); const bool down = (k & 0x8000) != 0; bool press = down && !held;
-#ifdef _WIN32
-  press = press || (!held && (k & 1));                          // down and up again since the last look
-  GUITHREADINFO g = { sizeof(g) }; menu = GetGUIThreadInfo(GetCurrentThreadId(), &g) && (g.flags & (GUI_INMENUMODE | GUI_POPUPMENUMODE));
-#endif
-  const bool was = seen;
-  if (press) {                                                  // not a click in a menu: "Add FX" there is REAPER's own
-    spot = ""; POINT p; GetCursorPos(&p); bool ours = true;
-#ifdef _WIN32
-    HWND w = WindowFromPoint(p); ours = w && GetWindowThreadProcessId(w, NULL) == GetCurrentThreadId();
-#endif
-    if (!menu && !menu_ && !g_v && !was && ours && !((GetAsyncKeyState(VK_MENU) | GetAsyncKeyState(VK_CONTROL)) & 0x8000)) spot = g_host.spot(p.x, p.y);
+  const bool down = (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0, was = seen;
+  if (down && !held) {
+    spot = ""; POINT p; GetCursorPos(&p);
+    if (!g_v && !was && !((GetAsyncKeyState(VK_MENU) | GetAsyncKeyState(VK_CONTROL)) & 0x8000)) spot = g_host.spot(p.x, p.y);
   }
-  if (down || press) when = t;
+  if (down) when = t;
   if (!spot.empty() && t - when > .7) spot = "";
   if (!browser || !IsWindow(browser)) browser = spot.empty() ? NULL : (HWND)PPFindBrowser();
-  seen = floating(browser) != NULL; held = down; menu_ = menu;
+  seen = floating(browser) != NULL; held = down;
   if (spot.empty() || !seen || was) return;
   due = spot; dueAt = t + .05; spot = ""; seen = false;
   g_host.cancel((void *)browser);
   if (floating(browser)) due = "";                              // it did not close: leave it to the user
 }
+#endif
 void PPChainTick()                                              // called by REAPER's timer
 {
   static double last; const double t = now();
@@ -1745,6 +1800,9 @@ const char *PPViewDebug(const char *cmd)
   else if (f[0] == "images") { char b[64]; snprintf(b, sizeof(b), "%d loaded", (int)g_images.size()); collect(); out = b; }
   else if (f[0] == "keys") { char b[200]; HWND h = GetFocus(), c = chainOf(h); snprintf(b, sizeof(b), "focus=%p chain=%p ctrl=%d view=%d list=%d", (void *)h, (void *)c, ctrlDown(), g_v ? 1 : 0, c && GetDlgItem(c, kList) ? 1 : 0); out = b; }
   else if (f[0] == "buttons") { for (ChainButton &b : g_buttons) { RECT r; GetWindowRect(b.wnd, &r); char t[256] = "", o[400]; GetWindowText(b.chain, t, sizeof(t)); snprintf(o, sizeof(o), "'%s' %d,%d %dx%d visible=%d\n", t, (int)r.left, (int)r.top, (int)(r.right - r.left), (int)abs((int)(r.bottom - r.top)), IsWindowVisible(b.wnd) ? 1 : 0); out += o; } }
+#ifdef _WIN32
+  if (f[0] == "slots") { char b[120]; snprintf(b, sizeof(b), "mouse=%d show=%d hidden=%d result=%x", g_mouseHook != 0, g_showHook != 0, g_hidden != 0, (unsigned)g_cloak); out = b; }
+#endif
   if (!g_v) return out.c_str();
   View &v = *g_v;
   if (f[0] == "state") { char b[400]; snprintf(b, sizeof(b), "doc=%.0f x=%.0f size=%dx%d scale=%.2f filter=%s query=%s hover=%s tiles=%d frames=%d", v.doc, v.scroll.v, v.W, v.H, S, v.filter.c_str(), v.query.c_str(), v.hover ? v.hover->name.c_str() : "-", (int)std::count_if(v.data.items.begin(), v.data.items.end(), [](const ItemP &p) { return !!p->tile; }), v.frames); out = b; }

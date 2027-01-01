@@ -72,7 +72,11 @@ static str dbg(const str &c) { return ((const char *(*)(const char *))g_api["Plu
 static bool isOpen() { return !dbg("state").empty(); }
 
 static LRESULT WINAPI fxProc(HWND h, UINT m, WPARAM w, LPARAM l) { if (m == WM_COMMAND && LOWORD(w) == 1075) logf("  REAPER's own Add (from the button: %d)", l != 0); return DefWindowProc(h, m, w, l); }
-static LRESULT WINAPI browserProc(HWND h, UINT m, WPARAM w, LPARAM l) { if (m == WM_COMMAND && LOWORD(w) == 40235) logf("  the FX browser reads its categories again"); if (m == WM_COMMAND && LOWORD(w) == IDCANCEL) { logf("  the FX browser closes"); ShowWindow(h, SW_HIDE); g_closed = GetTickCount(); return 0; } return DefWindowProc(h, m, w, l); }
+static LRESULT WINAPI browserProc(HWND h, UINT m, WPARAM w, LPARAM l) {
+#ifdef _WIN32
+  if (m == WM_WINDOWPOSCHANGED && (((WINDOWPOS *)l)->flags & SWP_SHOWWINDOW) || m == WM_PAINT) { const str t = dbg("slots"); static str was; if (t != was || m != WM_PAINT) logf("  %s: %s", m == WM_PAINT ? "drawn" : "shown", t.c_str()); was = t; }
+#endif
+  if (m == WM_COMMAND && LOWORD(w) == 40235) logf("  the FX browser reads its categories again"); if (m == WM_COMMAND && LOWORD(w) == IDCANCEL) { logf("  the FX browser closes"); ShowWindow(h, SW_HIDE); g_closed = GetTickCount(); return 0; } return DefWindowProc(h, m, w, l); }
 static void makeBrowser()                        // as REAPER's: a menu and a search field, OK, Cancel, a tree and a list
 {
 #ifdef _WIN32
@@ -247,6 +251,7 @@ static void scenario()
   at(.1, [] { viewClose(false); });
   at(.4, [] { realClick("slots off, FX button", 20, 30, 60); g_ext["fxslots"] = "1"; realClick("slots on, FX button", 20, 30, 60); realClick("empty slot", 50, 30, 60); realClick("a slot with a plugin", 80, 30, 60); realClick("empty slot, held for long", 50, 30, 1200);
     realClick("empty slot, quick", 50, 30, 0); realClick("with Alt or Ctrl", 50, 30, 60, "k"); realClick("elsewhere", 300, 300, 60);
+    logf("a moment later: %s", dbg("slots").c_str());
     Main_OnCommand(40271, 0); for (int i = 0; i < 20; i++) { for (auto t : g_timers) if (t) t(); pump(); } logf("the browser was opened by an action: %s", IsWindowVisible(g_browser) ? "stays" : "closed"); realClick("FX button while the browser is open", 20, 30, 60); });
   at(.4, [] { logf("END"); g_quit = true; });
 }

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.10.2
+
+- Windows: REAPER's FX browser no longer flashes up before the picker opens from an FX button or an empty slot
+
 ## 1.10.1
 
 - Windows: the next plugin lights up and grows at once, not only after the one before it has become small again. The mouse wheel scrolls evenly. Both had to wait while the picker was drawing on large or fast screens
